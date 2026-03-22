@@ -106,15 +106,19 @@ const upload = multer({ dest: 'uploads/' });
 
 app.get('/api/questions', (req, res) => {
   let query = 'SELECT * FROM questions';
-  const params = [];
   if (req.query.level) {
-    query += ' WHERE level = ?';
-    params.push(req.query.level);
+    const level = req.query.level;
+    const levelChinese = level + '级';
+    query += ` WHERE (level = '${level}' OR level = '${levelChinese}')`;
   }
   query += ' ORDER BY sort_order ASC';
-  const result = db.exec(query, params);
+  const result = db.exec(query);
   const questions = resultToObjects(result);
   questions.forEach(q => {
+    if (q.level === 'A级') q.level = 'A';
+    else if (q.level === 'B级') q.level = 'B';
+    else if (q.level === 'C级') q.level = 'C';
+    
     if (q.options) {
       try {
         q.options = JSON.parse(q.options);
@@ -191,7 +195,10 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
         let options = row['选项JSON'] || row['选项'] || row['options'];
         const answer = row['答案'] || row['answer'];
         const score = row['分值'] || row['score'] || 5;
-        const level = row['级别'] || row['level'] || 'C';
+        let level = row['级别'] || row['level'] || 'C';
+        if (level.startsWith('A级')) level = 'A';
+        else if (level.startsWith('B级')) level = 'B';
+        else if (level.startsWith('C级')) level = 'C';
 
         if (question && answer) {
           const id = generateId('questions');
@@ -239,7 +246,10 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
         const options = row.options;
         const answer = row.answer;
         const score = row.score || 5;
-        const level = row.level || 'C';
+        let level = row.level || 'C';
+        if (level.startsWith('A级')) level = 'A';
+        else if (level.startsWith('B级')) level = 'B';
+        else if (level.startsWith('C级')) level = 'C';
 
         if (question && answer) {
           const id = generateId('questions');
