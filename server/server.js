@@ -188,6 +188,29 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
           [id, q.type, q.question, optionsStr, q.answer, q.score, q.level || 'C']);
         count++;
       });
+    } else if (ext === '.json') {
+      const jsonContent = fs.readFileSync(req.file.path, 'utf8');
+      const questions = JSON.parse(jsonContent);
+      
+      questions.forEach(row => {
+        const type = row.type || 'single';
+        const question = row.question;
+        const options = row.options;
+        const answer = row.answer;
+        const score = row.score || 5;
+        const level = row.level || 'C';
+
+        if (question && answer) {
+          const id = generateId('questions');
+          let formattedOptions = null;
+          if (options) {
+            formattedOptions = typeof options === 'string' ? options : JSON.stringify(options);
+          }
+          db.run('INSERT INTO questions (id, question_no, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [id, row.question_no || null, type, question, formattedOptions, String(answer), score, level]);
+          count++;
+        }
+      });
     }
 
     saveDb();
@@ -195,6 +218,56 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
     res.json({ message: `成功导入 ${count} 道题目`, count });
   } catch (error) {
     console.error('导入错误:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/questions/export/excel', (req, res) => {
+  try {
+    const result = db.exec('SELECT id, question_no, type, level, question, options, answer, score FROM questions ORDER BY id');
+    const questions = resultToObjects(result);
+    
+    const exportData = questions.map(q => {
+      let optionsStr = '';
+      if (q.options) {
+        try {
+          const opts = JSON.parse(q.options);
+          if (typeof opts === 'object' && !Array.isArray(opts)) {
+            optionsStr = Object.entries(opts).map(([k, v]) => `${k}. ${v}`).join('\n');
+          } else if (Array.isArray(opts)) {
+            optionsStr = opts.map((v, i) => `${String.fromCharCode(65 + i)}. ${v}`).join('\n');
+          }
+        } catch (e) {
+          optionsStr = q.options;
+        }
+      }
+      return {
+        '题号': q.question_no || '',
+        '题型': q.type === 'single' ? '单选题' : q.type === 'multiple' ? '多选题' : q.type === 'truefalse' ? '判断题' : '填空题',
+        '级别': q.level === 'A' ? 'A级' : q.level === 'B' ? 'B级' : 'C级',
+        '题目': q.question,
+        '选项': optionsStr,
+        '答案': q.answer,
+        '分值': q.score
+      };
+    });
+
+    const worksheet = xlsx.utils.json_to_sheet(exportData);
+    const workbook = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(workbook, worksheet, '题库');
+    
+    const colWidths = [
+      { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 50 }, { wch: 30 }, { wch: 15 }, { wch: 8 }
+    ];
+    worksheet['!cols'] = colWidths;
+    
+    const buffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename=questions.xlsx');
+    res.send(buffer);
+  } catch (error) {
+    console.error('导出错误:', error);
     res.status(500).json({ error: error.message });
   }
 });

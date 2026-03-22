@@ -179,6 +179,7 @@ function renderQuestionList(questions) {
     const totalCount = document.getElementById('totalCount');
     const prevBtn = document.getElementById('prevPage');
     const nextBtn = document.getElementById('nextPage');
+    const pageInput = document.getElementById('pageInput');
     
     if (totalPages > 1) {
       paginationBar.style.display = 'flex';
@@ -186,6 +187,7 @@ function renderQuestionList(questions) {
       totalCount.textContent = `共 ${filteredQuestions.length} 道题`;
       prevBtn.disabled = window.currentPage === 1;
       nextBtn.disabled = window.currentPage === totalPages;
+      if (pageInput) pageInput.max = totalPages;
     } else {
       paginationBar.style.display = 'none';
     }
@@ -219,6 +221,17 @@ function renderQuestionList(questions) {
     window.currentPage = page;
     renderPage(window.currentPage);
     document.querySelector('.questions-content').scrollTop = 0;
+  };
+
+  window.goToPageInput = function() {
+    const input = document.getElementById('pageInput');
+    const page = parseInt(input.value);
+    if (page && page >= 1 && page <= totalPages) {
+      goToPage(page);
+      input.value = window.currentPage;
+    } else {
+      input.value = window.currentPage;
+    }
   };
 
   renderPage(1);
@@ -389,6 +402,47 @@ async function importQuestions(input) {
   }
 
   input.value = '';
+}
+
+async function exportQuestions(format) {
+  try {
+    const res = await fetch('/api/questions');
+    const questions = await res.json();
+    
+    if (questions.length === 0) {
+      alert('没有题目可导出');
+      return;
+    }
+
+    if (format === 'json') {
+      const jsonData = questions.map(q => ({
+        question_no: q.question_no,
+        type: q.type,
+        level: q.level,
+        question: q.question,
+        options: q.options,
+        answer: q.answer,
+        score: q.score
+      }));
+      downloadFile(JSON.stringify(jsonData, null, 2), 'questions.json', 'application/json');
+    } else if (format === 'excel') {
+      window.location.href = '/api/questions/export/excel';
+    }
+  } catch (err) {
+    alert('导出失败: ' + err.message);
+  }
+}
+
+function downloadFile(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 async function loadExams() {

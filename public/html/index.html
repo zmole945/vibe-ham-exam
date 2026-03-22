@@ -48,9 +48,11 @@
           <div class="toolbar">
             <button class="btn btn-primary" onclick="showQuestionModal()">添加题目</button>
             <label class="btn btn-secondary">
-              批量导入Excel
-              <input type="file" accept=".xlsx,.xls,.pdf,.txt,.csv" onchange="importQuestions(this)" hidden>
+              批量导入
+              <input type="file" accept=".xlsx,.xls,.pdf,.txt,.csv,.json" onchange="importQuestions(this)" hidden>
             </label>
+            <button class="btn btn-success" onclick="exportQuestions('excel')">导出Excel</button>
+            <button class="btn btn-info" onclick="exportQuestions('json')">导出JSON</button>
           </div>
           <div class="level-tabs" id="levelTabs">
             <button class="level-tab active" data-level="" onclick="filterByLevel('')">
@@ -75,6 +77,12 @@
             <span id="pageInfo">第 1 / 1 页</span>
             <span id="totalCount" style="color:#666;"></span>
             <button class="btn btn-secondary" id="nextPage" onclick="goToPage(window.currentPage + 1)">下一页</button>
+            <div style="display:flex;align-items:center;gap:5px;margin-left:15px;border-left:1px solid #ddd;padding-left:15px;">
+              <span>跳至</span>
+              <input type="number" id="pageInput" min="1" style="width:50px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;text-align:center;" onkeypress="if(event.key==='Enter')goToPageInput()">
+              <span>页</span>
+              <button class="btn btn-secondary" onclick="goToPageInput()" style="padding:4px 10px;">前往</button>
+            </div>
           </div>
         </div>
         <div class="questions-content">
