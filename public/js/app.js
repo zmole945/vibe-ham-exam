@@ -1,6 +1,7 @@
 let currentExamId = null;
 let examTimer = null;
 let timeLeft = 0;
+let currentPage = 'dashboard';
 
 const questionCache = {
   data: null,
@@ -68,23 +69,41 @@ function preloadQuestions() {
 }
 
 function initNavigation() {
+  try {
+    const savedPage = sessionStorage.getItem('currentPage') || 'dashboard';
+    navigateTo(savedPage, false);
+  } catch (e) {}
+
   document.querySelectorAll('nav button').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
       const page = btn.dataset.page;
-      document.getElementById(`page-${page}`).classList.add('active');
-
-      switch(page) {
-        case 'dashboard': loadDashboard(); break;
-        case 'questions': loadQuestions(); break;
-        case 'exams': loadExams(); break;
-        case 'results': loadResults(); break;
-      }
+      navigateTo(page, true);
     });
   });
+}
+
+function navigateTo(page, save = true) {
+  if (save) {
+    try {
+      sessionStorage.setItem('currentPage', page);
+    } catch (e) {}
+  }
+  currentPage = page;
+
+  document.querySelectorAll('nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === page);
+  });
+
+  document.querySelectorAll('.page').forEach(p => {
+    p.classList.toggle('active', p.id === `page-${page}`);
+  });
+
+  switch(page) {
+    case 'dashboard': loadDashboard(); break;
+    case 'questions': loadQuestions(); break;
+    case 'exams': loadExams(); break;
+    case 'results': loadResults(); break;
+  }
 }
 
 async function loadDashboard() {
