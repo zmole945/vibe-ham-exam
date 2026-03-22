@@ -71,10 +71,10 @@
             </button>
           </div>
           <div class="pagination-bar" id="paginationBar" style="display:none;">
-            <button class="btn btn-secondary" id="prevPage" onclick="goToPage(currentPage - 1)">上一页</button>
+            <button class="btn btn-secondary" id="prevPage" onclick="goToPage(window.currentPage - 1)">上一页</button>
             <span id="pageInfo">第 1 / 1 页</span>
             <span id="totalCount" style="color:#666;"></span>
-            <button class="btn btn-secondary" id="nextPage" onclick="goToPage(currentPage + 1)">下一页</button>
+            <button class="btn btn-secondary" id="nextPage" onclick="goToPage(window.currentPage + 1)">下一页</button>
           </div>
         </div>
         <div class="questions-content">
