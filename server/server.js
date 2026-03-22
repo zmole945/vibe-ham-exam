@@ -1,0 +1,535 @@
+const express = require('express');
+const xlsx = require('xlsx');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const initSqlJs = require('sql.js');
+
+const app = express();
+const PORT = 3000;
+
+const DATA_DIR = path.join(__dirname, '../data');
+const DB_FILE = path.join(DATA_DIR, 'exam.db');
+
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+let db = null;
+let SQL = null;
+
+async function initDatabase() {
+  SQL = await initSqlJs();
+
+  if (fs.existsSync(DB_FILE)) {
+    const buffer = fs.readFileSync(DB_FILE);
+    db = new SQL.Database(buffer);
+  } else {
+    db = new SQL.Database();
+  }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_no TEXT,
+      type TEXT NOT NULL,
+      question TEXT NOT NULL,
+      options TEXT,
+      answer TEXT NOT NULL,
+      score INTEGER DEFAULT 5,
+      level TEXT DEFAULT 'C',
+      sort_order INTEGER DEFAULT 0
+    )
+  `);
+  
+  try {
+    db.run("ALTER TABLE questions ADD COLUMN question_no TEXT");
+  } catch (e) {}
+  try {
+    db.run("ALTER TABLE questions ADD COLUMN sort_order INTEGER DEFAULT 0");
+  } catch (e) {}
+  try {
+    db.run("ALTER TABLE questions ADD COLUMN level TEXT DEFAULT 'C'");
+  } catch (e) {}
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS exams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      duration INTEGER DEFAULT 60,
+      total_score INTEGER DEFAULT 100,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS exam_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id INTEGER,
+      question_id INTEGER
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id INTEGER,
+      student_name TEXT NOT NULL,
+      student_id TEXT,
+      score INTEGER,
+      total_score INTEGER,
+      answers TEXT,
+      submitted_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  saveDb();
+}
+
+function saveDb() {
+  if (db) {
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(DB_FILE, buffer);
+  }
+}
+
+function generateId(table) {
+  const result = db.exec(`SELECT MAX(id) as max_id FROM ${table}`);
+  const maxId = result.length > 0 && result[0].values[0][0] ? result[0].values[0][0] : 0;
+  return maxId + 1;
+}
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, '../public')));
+
+if (!fs.existsSync('uploads')) fs.mkdirSync('uploads');
+const upload = multer({ dest: 'uploads/' });
+
+app.get('/api/questions', (req, res) => {
+  let query = 'SELECT * FROM questions';
+  const params = [];
+  if (req.query.level) {
+    query += ' WHERE level = ?';
+    params.push(req.query.level);
+  }
+  query += ' ORDER BY sort_order ASC';
+  const result = db.exec(query, params);
+  const questions = resultToObjects(result);
+  questions.forEach(q => q.options = q.options ? JSON.parse(q.options) : null);
+  res.json(questions);
+});
+
+app.post('/api/questions', (req, res) => {
+  const { type, question, options, answer, score, level } = req.body;
+  const id = generateId('questions');
+  const optionsStr = typeof options === 'string' ? options : JSON.stringify(options);
+  db.run('INSERT INTO questions (id, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, type, question, optionsStr, answer, score || 5, level || 'C']);
+  saveDb();
+  res.json({ id, message: '题目添加成功' });
+});
+
+app.delete('/api/questions/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  db.run('DELETE FROM questions WHERE id = ?', [id]);
+  db.run('DELETE FROM exam_questions WHERE question_id = ?', [id]);
+  saveDb();
+  res.json({ message: '题目删除成功' });
+});
+
+app.post('/api/questions/import', upload.single('file'), async (req, res) => {
+  try {
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    let count = 0;
+
+    if (ext === '.pdf') {
+      const pdfParse = require('pdf-parse');
+      const dataBuffer = fs.readFileSync(req.file.path);
+      const pdfData = await pdfParse(dataBuffer);
+      const text = pdfData.text;
+      const questions = parsePdfQuestions(text);
+      questions.forEach(q => {
+        const id = generateId('questions');
+        const optionsStr = q.options ? JSON.stringify(q.options) : null;
+        db.run('INSERT INTO questions (id, question_no, type, question, options, answer, score, level, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [id, q.question_no, q.type, q.question, optionsStr, q.answer, q.score, q.level || 'C', q.sort_order]);
+        count++;
+      });
+    } else if (ext === '.xlsx' || ext === '.xls') {
+      const workbook = xlsx.readFile(req.file.path);
+      const sheetName = workbook.SheetNames[0];
+      const data = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
+
+      data.forEach(row => {
+        const type = row['题型'] || row['type'] || 'single';
+        const question = row['题目'] || row['question'];
+        const options = row['选项'] || row['options'];
+        const answer = row['答案'] || row['answer'];
+        const score = row['分值'] || row['score'] || 5;
+        const level = row['级别'] || row['level'] || 'C';
+
+        if (question && answer) {
+          const id = generateId('questions');
+          let formattedOptions = null;
+          if (options) {
+            formattedOptions = typeof options === 'string' ? options : JSON.stringify(options);
+          }
+          db.run('INSERT INTO questions (id, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [id, type, question, formattedOptions, String(answer), score, level]);
+          count++;
+        }
+      });
+    } else if (ext === '.txt' || ext === '.csv') {
+      const text = fs.readFileSync(req.file.path, 'utf8');
+      const questions = parseTextQuestions(text);
+      questions.forEach(q => {
+        const id = generateId('questions');
+        const optionsStr = q.options ? JSON.stringify(q.options) : null;
+        db.run('INSERT INTO questions (id, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [id, q.type, q.question, optionsStr, q.answer, q.score, q.level || 'C']);
+        count++;
+      });
+    }
+
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: `成功导入 ${count} 道题目`, count });
+  } catch (error) {
+    console.error('导入错误:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+function parsePdfQuestions(text) {
+  const questions = [];
+  let sortOrder = 0;
+  
+  const normalizedText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const sections = normalizedText.split(/\[J\]/);
+  
+  for (const section of sections) {
+    if (!section.trim()) continue;
+    
+    let questionNo = '', level = 'C', question = '', options = {}, answer = '', type = 'single';
+    
+    const lines = section.split('\n').map(l => l.trim()).filter(l => l);
+    
+    for (const line of lines) {
+      if (line.startsWith('[J]')) {
+        questionNo = line.substring(3).trim();
+      } else if (line.startsWith('[I]')) {
+        questionNo = line.substring(3).trim();
+      } else if (line.startsWith('[P]')) {
+        const pMatch = line.match(/\[P\]([\d.]+)/);
+        if (pMatch) {
+          const levelNum = pMatch[1].split('.')[0];
+          if (levelNum === '1') level = 'A';
+          else if (levelNum === '2') level = 'B';
+          else level = 'C';
+        }
+      } else if (line.startsWith('[Q]')) {
+        question = line.substring(3).trim();
+      } else if (line.startsWith('[T]')) {
+        const ansStr = line.substring(3).trim();
+        if (/^[A-D]{2,}$/i.test(ansStr)) {
+          type = 'multiple';
+          answer = ansStr.toUpperCase();
+        } else if (/^[A-D]$/i.test(ansStr)) {
+          type = 'single';
+          answer = ansStr.toUpperCase();
+        }
+      } else if (/^\[([A-D])\]/.test(line)) {
+        const match = line.match(/^\[([A-D])\](.*)/);
+        if (match && match[2]) {
+          options[match[1]] = match[2].trim();
+        }
+      }
+    }
+    
+    if (question && answer) {
+      sortOrder++;
+      questions.push({
+        question_no: questionNo || String(sortOrder),
+        type,
+        question: question.replace(/\s+/g, ' ').trim(),
+        options: Object.keys(options).length > 0 ? options : null,
+        answer,
+        score: 5,
+        level,
+        sort_order: sortOrder
+      });
+    }
+  }
+  return questions;
+}
+
+function parseTextQuestions(text) {
+  const questions = [];
+  const lines = text.split('\n');
+  let currentType = 'single', currentQuestion = '', options = {}, answer = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.includes('多选题') || trimmed.includes('多选')) currentType = 'multiple';
+    else if (trimmed.includes('判断题') || trimmed.includes('判断')) currentType = 'truefalse';
+    else if (trimmed.match(/^\d+[.、]/)) {
+      if (currentQuestion) {
+        questions.push({ type: currentType, question: currentQuestion, options: Object.keys(options).length > 0 ? options : null, answer: answer || 'A', score: 5 });
+      }
+      currentQuestion = trimmed.replace(/^\d+[.、]\s*/, '');
+      options = {};
+      answer = null;
+    } else if (trimmed.match(/^[答案答][：:]/) || trimmed.startsWith('答:')) {
+      answer = trimmed.replace(/^(答案|答)[：:]\s*/, '').toUpperCase();
+    }
+  }
+  if (currentQuestion) {
+    questions.push({ type: currentType, question: currentQuestion, options: Object.keys(options).length > 0 ? options : null, answer: answer || 'A', score: 5 });
+  }
+  return questions;
+}
+
+function resultToObjects(result) {
+  if (!result || result.length === 0) return [];
+  const columns = result[0].columns;
+  return result[0].values.map(row => {
+    const obj = {};
+    columns.forEach((col, i) => obj[col] = row[i]);
+    return obj;
+  });
+}
+
+app.get('/api/exams', (req, res) => {
+  const result = db.exec(`
+    SELECT e.*, COUNT(eq.id) as question_count 
+    FROM exams e 
+    LEFT JOIN exam_questions eq ON e.id = eq.exam_id 
+    GROUP BY e.id
+  `);
+  res.json(resultToObjects(result));
+});
+
+app.post('/api/exams', (req, res) => {
+  const { title, duration, question_ids, total_score } = req.body;
+  const id = generateId('exams');
+  db.run('INSERT INTO exams (id, title, duration, total_score) VALUES (?, ?, ?, ?)',
+    [id, title, duration || 60, total_score || 100]);
+
+  if (question_ids && question_ids.length > 0) {
+    question_ids.forEach(qid => {
+      db.run('INSERT INTO exam_questions (exam_id, question_id) VALUES (?, ?)', [id, qid]);
+    });
+  }
+
+  saveDb();
+  res.json({ id, message: '考试创建成功' });
+});
+
+app.get('/api/exams/:id', (req, res) => {
+  const examId = parseInt(req.params.id);
+  const examResult = db.exec('SELECT * FROM exams WHERE id = ?', [examId]);
+  const exam = resultToObjects(examResult)[0];
+  if (!exam) return res.status(404).json({ error: '考试不存在' });
+
+  const qResult = db.exec(`
+    SELECT q.* FROM questions q
+    JOIN exam_questions eq ON q.id = eq.question_id
+    WHERE eq.exam_id = ?
+  `, [examId]);
+  const questions = resultToObjects(qResult);
+  questions.forEach(q => q.options = q.options ? JSON.parse(q.options) : null);
+
+  res.json({ ...exam, questions });
+});
+
+app.post('/api/submit', (req, res) => {
+  const { exam_id, student_name, student_id, answers } = req.body;
+  const examId = parseInt(exam_id);
+
+  const examResult = db.exec('SELECT * FROM exams WHERE id = ?', [examId]);
+  const exam = resultToObjects(examResult)[0];
+  if (!exam) return res.status(404).json({ error: '考试不存在' });
+
+  const qResult = db.exec(`
+    SELECT q.* FROM questions q
+    JOIN exam_questions eq ON q.id = eq.question_id
+    WHERE eq.exam_id = ?
+  `, [examId]);
+  const questions = resultToObjects(qResult);
+
+  let score = 0, totalScore = 0;
+  const questionResults = [];
+
+  questions.forEach((q, index) => {
+    totalScore += q.score;
+    const userAnswer = answers[q.id];
+    let isCorrect = false, userAnswerDisplay = '', correctAnswerDisplay = '';
+
+    if (q.type === 'single' || q.type === 'multiple') {
+      correctAnswerDisplay = String(q.answer).toUpperCase();
+      if (q.type === 'multiple') {
+        let uaArray = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).sort() : String(userAnswer).toUpperCase().split('').sort();
+        let qaArray = String(q.answer).toUpperCase().split('');
+        isCorrect = uaArray.length === qaArray.length && uaArray.every((v, i) => v === qaArray[i]);
+        userAnswerDisplay = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).join('') : String(userAnswer).toUpperCase();
+      } else {
+        isCorrect = String(userAnswer).toUpperCase().trim() === String(q.answer).toUpperCase().trim();
+        userAnswerDisplay = String(userAnswer).toUpperCase();
+      }
+    } else if (q.type === 'truefalse') {
+      correctAnswerDisplay = q.answer.toLowerCase() === 'true' ? '正确' : '错误';
+      const ua = String(userAnswer).toLowerCase();
+      isCorrect = (ua === q.answer.toLowerCase()) || (q.answer.toLowerCase() === 'true' && (ua === '1' || ua === 'true')) || (q.answer.toLowerCase() === 'false' && (ua === '0' || ua === 'false'));
+      userAnswerDisplay = (ua === 'true' || ua === '1') ? '正确' : '错误';
+    } else if (q.type === 'fill') {
+      correctAnswerDisplay = q.answer;
+      isCorrect = String(userAnswer).trim().toLowerCase() === String(q.answer).trim().toLowerCase();
+      userAnswerDisplay = String(userAnswer);
+    }
+
+    if (userAnswer === undefined) userAnswerDisplay = '未作答';
+
+    if (isCorrect) score += q.score;
+
+    questionResults.push({
+      index: index + 1,
+      questionId: q.id,
+      question: q.question,
+      type: q.type,
+      options: q.options ? JSON.parse(q.options) : null,
+      userAnswer: userAnswerDisplay,
+      correctAnswer: correctAnswerDisplay,
+      isCorrect,
+      score: q.score,
+      earnedScore: isCorrect ? q.score : 0
+    });
+  });
+
+  const resultId = generateId('results');
+  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, answers) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [resultId, examId, student_name, student_id, score, totalScore, JSON.stringify(answers)]);
+  saveDb();
+
+  res.json({
+    id: resultId,
+    score,
+    total_score: totalScore,
+    percentage: totalScore > 0 ? Math.round(score / totalScore * 100) : 0,
+    questionResults,
+    message: '提交成功'
+  });
+});
+
+app.get('/api/results', (req, res) => {
+  const result = db.exec(`
+    SELECT r.*, e.title as exam_title 
+    FROM results r 
+    JOIN exams e ON r.exam_id = e.id 
+    ORDER BY r.submitted_at DESC
+  `);
+  const results = resultToObjects(result);
+  results.forEach(r => r.answers = JSON.parse(r.answers || '{}'));
+  res.json(results);
+});
+
+app.get('/api/results/:id', (req, res) => {
+  const resultId = parseInt(req.params.id);
+  const result = db.exec('SELECT * FROM results WHERE id = ?', [resultId]);
+  const record = resultToObjects(result)[0];
+  if (!record) return res.status(404).json({ error: '成绩记录不存在' });
+
+  const examResult = db.exec('SELECT * FROM exams WHERE id = ?', [record.exam_id]);
+  const exam = resultToObjects(examResult)[0];
+  if (!exam) return res.status(404).json({ error: '考试不存在' });
+
+  const qResult = db.exec(`
+    SELECT q.* FROM questions q
+    JOIN exam_questions eq ON q.id = eq.question_id
+    WHERE eq.exam_id = ?
+  `, [record.exam_id]);
+  const questions = resultToObjects(qResult);
+  const userAnswers = JSON.parse(record.answers || '{}');
+
+  const questionResults = [];
+  questions.forEach((q, index) => {
+    const userAnswer = userAnswers[q.id];
+    let isCorrect = false, userAnswerDisplay = '', correctAnswerDisplay = '';
+
+    if (q.type === 'single' || q.type === 'multiple') {
+      correctAnswerDisplay = String(q.answer).toUpperCase();
+      if (q.type === 'multiple') {
+        let uaArray = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).sort() : String(userAnswer).toUpperCase().split('').sort();
+        let qaArray = String(q.answer).toUpperCase().split('');
+        isCorrect = uaArray.length === qaArray.length && uaArray.every((v, i) => v === qaArray[i]);
+        userAnswerDisplay = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).join('') : String(userAnswer).toUpperCase();
+      } else {
+        isCorrect = String(userAnswer).toUpperCase().trim() === String(q.answer).toUpperCase().trim();
+        userAnswerDisplay = String(userAnswer).toUpperCase();
+      }
+    } else if (q.type === 'truefalse') {
+      correctAnswerDisplay = q.answer.toLowerCase() === 'true' ? '正确' : '错误';
+      const ua = String(userAnswer).toLowerCase();
+      isCorrect = (ua === q.answer.toLowerCase()) || (q.answer.toLowerCase() === 'true' && (ua === '1' || ua === 'true')) || (q.answer.toLowerCase() === 'false' && (ua === '0' || ua === 'false'));
+      userAnswerDisplay = (ua === 'true' || ua === '1') ? '正确' : '错误';
+    } else if (q.type === 'fill') {
+      correctAnswerDisplay = q.answer;
+      isCorrect = String(userAnswer).trim().toLowerCase() === String(q.answer).trim().toLowerCase();
+      userAnswerDisplay = String(userAnswer);
+    }
+
+    if (userAnswer === undefined) userAnswerDisplay = '未作答';
+
+    questionResults.push({
+      index: index + 1,
+      questionId: q.id,
+      question: q.question,
+      type: q.type,
+      options: q.options ? JSON.parse(q.options) : null,
+      userAnswer: userAnswerDisplay,
+      correctAnswer: correctAnswerDisplay,
+      isCorrect,
+      score: q.score,
+      earnedScore: isCorrect ? q.score : 0
+    });
+  });
+
+  res.json({
+    id: record.id,
+    exam_id: record.exam_id,
+    exam_title: exam.title,
+    student_name: record.student_name,
+    student_id: record.student_id,
+    score: record.score,
+    total_score: record.total_score,
+    percentage: record.total_score > 0 ? Math.round(record.score / record.total_score * 100) : 0,
+    submitted_at: record.submitted_at,
+    questionResults
+  });
+});
+
+app.get('/api/stats', (req, res) => {
+  const qCount = db.exec('SELECT COUNT(*) as count FROM questions');
+  const eCount = db.exec('SELECT COUNT(*) as count FROM exams');
+  const rStats = db.exec('SELECT COUNT(*) as count, AVG(score * 100.0 / total_score) as avg_score FROM results');
+  
+  res.json({
+    questionCount: qCount[0]?.values[0][0] || 0,
+    examCount: eCount[0]?.values[0][0] || 0,
+    totalExams: rStats[0]?.values[0][0] || 0,
+    avgScore: rStats[0]?.values[0][1] ? Number(rStats[0].values[0][1]).toFixed(1) : 0
+  });
+});
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, '../public/html/index.html'));
+});
+
+initDatabase().then(() => {
+  console.log(`考试系统已启动，请访问 http://localhost:${PORT}`);
+  console.log(`支持导入格式: Excel(.xlsx/.xls), PDF(.pdf), TXT(.txt), CSV(.csv)`);
+  app.listen(PORT);
+}).catch(err => {
+  console.error('数据库初始化失败:', err);
+  process.exit(1);
+});

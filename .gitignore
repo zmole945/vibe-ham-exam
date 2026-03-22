@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Database
+data/*.db
+data/*.json
+
+# Uploads
+uploads/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Build
+dist/
+build/

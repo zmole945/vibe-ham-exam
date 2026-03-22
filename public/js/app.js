@@ -1,0 +1,814 @@
+let currentExamId = null;
+let examTimer = null;
+let timeLeft = 0;
+
+document.addEventListener('DOMContentLoaded', () => {
+  initNavigation();
+  loadDashboard();
+});
+
+function initNavigation() {
+  document.querySelectorAll('nav button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      const page = btn.dataset.page;
+      document.getElementById(`page-${page}`).classList.add('active');
+
+      switch(page) {
+        case 'dashboard': loadDashboard(); break;
+        case 'questions': loadQuestions(); break;
+        case 'exams': loadExams(); break;
+        case 'results': loadResults(); break;
+      }
+    });
+  });
+}
+
+async function loadDashboard() {
+  try {
+    const res = await fetch('/api/stats');
+    const data = await res.json();
+    document.getElementById('stat-questions').textContent = data.questionCount;
+    document.getElementById('stat-exams').textContent = data.examCount;
+    document.getElementById('stat-total').textContent = data.totalExams;
+    document.getElementById('stat-avg').textContent = data.avgScore + '%';
+  } catch (err) {
+    console.error('加载统计数据失败:', err);
+  }
+}
+
+let currentLevelFilter = '';
+
+async function loadQuestions() {
+  try {
+    const url = currentLevelFilter ? `/api/questions?level=${currentLevelFilter}` : '/api/questions';
+    const [res, allRes] = await Promise.all([
+      fetch(url),
+      fetch('/api/questions')
+    ]);
+    const questions = await res.json();
+    const allQuestions = await allRes.json();
+    const list = document.getElementById('questionList');
+
+    const levelStats = { A: 0, B: 0, C: 0 };
+    allQuestions.forEach(q => {
+      if (levelStats[q.level] !== undefined) levelStats[q.level]++;
+    });
+
+    const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+    const levelStatsHtml = document.getElementById('levelStats');
+    levelStatsHtml.innerHTML = `
+      <div style="background: ${levelColors.A}; color: white; padding: 10px 20px; border-radius: 8px;">
+        <div style="font-size: 24px; font-weight: bold;">${levelStats.A}</div>
+        <div style="font-size: 12px;">A级题目</div>
+      </div>
+      <div style="background: ${levelColors.B}; color: white; padding: 10px 20px; border-radius: 8px;">
+        <div style="font-size: 24px; font-weight: bold;">${levelStats.B}</div>
+        <div style="font-size: 12px;">B级题目</div>
+      </div>
+      <div style="background: ${levelColors.C}; color: white; padding: 10px 20px; border-radius: 8px;">
+        <div style="font-size: 24px; font-weight: bold;">${levelStats.C}</div>
+        <div style="font-size: 12px;">C级题目</div>
+      </div>
+    `;
+
+    if (questions.length === 0) {
+      list.innerHTML = '<p class="export-hint">暂无题目，请添加或导入题目</p>';
+      return;
+    }
+
+    const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+    const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+
+    list.innerHTML = questions.map(q => `
+      <div class="question-item">
+        <div class="question-meta">
+          <span class="level-badge" style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">${levelMap[q.level] || 'C级'}</span>
+          <span>题型: ${typeMap[q.type] || q.type}</span>
+          <span>分值: ${q.score}分</span>
+        </div>
+        <h3>${escapeHtml(q.question)}</h3>
+        ${q.options ? `<ul class="question-options">${formatOptions(q.options)}</ul>` : ''}
+        <p><strong>答案:</strong> ${escapeHtml(q.answer)}</p>
+        <button class="btn btn-danger" onclick="deleteQuestion(${q.id})" style="margin-top:10px">删除</button>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('加载题库失败:', err);
+  }
+}
+
+function filterByLevel(level) {
+  currentLevelFilter = level;
+  loadQuestions();
+  document.querySelectorAll('.level-filter button').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.level === level);
+  });
+}
+
+function formatOptions(options) {
+  try {
+    const opts = typeof options === 'string' ? JSON.parse(options) : options;
+    if (typeof opts === 'object' && !Array.isArray(opts)) {
+      return Object.entries(opts).map(([key, val]) => `<li>${key}. ${escapeHtml(val)}</li>`).join('');
+    }
+    if (Array.isArray(opts)) {
+      return opts.map((val, i) => `<li>${String.fromCharCode(65 + i)}. ${escapeHtml(val)}</li>`).join('');
+    }
+    return escapeHtml(String(opts));
+  } catch {
+    return escapeHtml(String(options));
+  }
+}
+
+async function deleteQuestion(id) {
+  if (!confirm('确定要删除这道题目吗?')) return;
+  await fetch(`/api/questions/${id}`, { method: 'DELETE' });
+  loadQuestions();
+}
+
+function showQuestionModal(question = null) {
+  const modal = document.getElementById('modal');
+  const body = document.getElementById('modal-body');
+
+  body.innerHTML = `
+    <h2>${question ? '编辑题目' : '添加题目'}</h2>
+    <form onsubmit="saveQuestion(event, ${question ? question.id : 'null'})">
+      <div class="form-group">
+        <label>题型</label>
+        <select name="type" required>
+          <option value="single" ${question?.type === 'single' ? 'selected' : ''}>单选题</option>
+          <option value="multiple" ${question?.type === 'multiple' ? 'selected' : ''}>多选题</option>
+          <option value="truefalse" ${question?.type === 'truefalse' ? 'selected' : ''}>判断题</option>
+          <option value="fill" ${question?.type === 'fill' ? 'selected' : ''}>填空题</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>级别</label>
+        <select name="level" required>
+          <option value="A" ${question?.level === 'A' ? 'selected' : ''}>A级</option>
+          <option value="B" ${question?.level === 'B' ? 'selected' : ''}>B级</option>
+          <option value="C" ${question?.level === 'C' ? 'selected' : ''}>C级</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>题目内容</label>
+        <textarea name="question" required>${question?.question || ''}</textarea>
+      </div>
+      <div class="form-group">
+        <label>选项 (JSON格式或换行分隔, 如: A.选项1\\nB.选项2)</label>
+        <textarea name="options" placeholder='{"A":"选项1","B":"选项2","C":"选项3","D":"选项4"}'>${question?.options || ''}</textarea>
+      </div>
+      <div class="form-group">
+        <label>答案</label>
+        <input type="text" name="answer" value="${question?.answer || ''}" required placeholder="单选题填A/B/C/D, 多选题填AB/CD等">
+      </div>
+      <div class="form-group">
+        <label>分值</label>
+        <input type="number" name="score" value="${question?.score || 5}" min="1" required>
+      </div>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </form>
+  `;
+
+  modal.style.display = 'block';
+}
+
+async function saveQuestion(e, id) {
+  e.preventDefault();
+  const form = e.target;
+  const data = {
+    type: form.type.value,
+    level: form.level.value,
+    question: form.question.value,
+    options: form.options.value,
+    answer: form.answer.value,
+    score: parseInt(form.score.value)
+  };
+
+  if (id) {
+    await fetch(`/api/questions/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+  } else {
+    await fetch('/api/questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+  }
+
+  closeModal();
+  loadQuestions();
+}
+
+async function importQuestions(input) {
+  if (!input.files[0]) return;
+
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+
+  try {
+    const res = await fetch('/api/questions/import', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    alert(data.message);
+    loadQuestions();
+    loadDashboard();
+  } catch (err) {
+    alert('导入失败: ' + err.message);
+  }
+
+  input.value = '';
+}
+
+async function loadExams() {
+  try {
+    const res = await fetch('/api/exams');
+    const exams = await res.json();
+    const list = document.getElementById('examList');
+
+    if (exams.length === 0) {
+      list.innerHTML = '<p class="export-hint">暂无考试，请创建考试</p>';
+      return;
+    }
+
+    list.innerHTML = exams.map(e => `
+      <div class="exam-item">
+        <div class="exam-info">
+          <h3>${escapeHtml(e.title)}</h3>
+          <div class="exam-meta">
+            <span>时长: ${e.duration}分钟</span> |
+            <span>总分: ${e.total_score}分</span> |
+            <span>题目: ${e.question_count}道</span>
+          </div>
+        </div>
+        <div class="exam-actions">
+          <button class="btn btn-primary" onclick="startExam(${e.id})">参加考试</button>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('加载考试列表失败:', err);
+  }
+}
+
+async function showExamModal() {
+  const questions = await fetch('/api/questions').then(r => r.json());
+
+  const modal = document.getElementById('modal');
+  const body = document.getElementById('modal-body');
+
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+
+  body.innerHTML = `
+    <h2>创建考试</h2>
+    <form onsubmit="createExam(event)">
+      <div class="form-group">
+        <label>考试名称</label>
+        <input type="text" name="title" required placeholder="例如: 期末考试">
+      </div>
+      <div class="form-group">
+        <label>考试时长 (分钟)</label>
+        <input type="number" name="duration" value="60" min="5" required>
+      </div>
+      <div class="form-group">
+        <label>题目级别筛选</label>
+        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+          <label style="display: flex; align-items: center; gap: 5px;">
+            <input type="checkbox" checked onchange="toggleLevelFilter(this, 'A')"> 
+            <span style="background: ${levelColors.A}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">A级</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 5px;">
+            <input type="checkbox" checked onchange="toggleLevelFilter(this, 'B')"> 
+            <span style="background: ${levelColors.B}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">B级</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 5px;">
+            <input type="checkbox" checked onchange="toggleLevelFilter(this, 'C')"> 
+            <span style="background: ${levelColors.C}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">C级</span>
+          </label>
+          <button type="button" class="btn btn-secondary" onclick="selectAllQuestions()" style="padding: 5px 10px; font-size: 12px;">全选</button>
+        </div>
+        <div style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
+          ${questions.map((q, i) => `
+            <div class="question-checkbox" data-level="${q.level}">
+              <div class="checkbox-group">
+                <input type="checkbox" name="questions" value="${q.id}" id="q${q.id}" class="question-check">
+                <label for="q${q.id}">
+                  <span style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 1px 6px; border-radius: 3px; font-size: 10px;">${levelMap[q.level] || 'C级'}</span>
+                  ${escapeHtml(q.question.substring(0, 60))}${q.question.length > 60 ? '...' : ''}
+                </label>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">创建考试</button>
+    </form>
+  `;
+
+  modal.style.display = 'block';
+}
+
+function toggleLevelFilter(checkbox, level) {
+  const items = document.querySelectorAll(`.question-checkbox[data-level="${level}"]`);
+  items.forEach(item => {
+    item.style.display = checkbox.checked ? 'block' : 'none';
+  });
+}
+
+function selectAllQuestions() {
+  document.querySelectorAll('.question-check:visible').forEach(cb => cb.checked = true);
+}
+
+async function createExam(e) {
+  e.preventDefault();
+  const form = e.target;
+  const question_ids = Array.from(form.querySelectorAll('input[name="questions"]:checked'))
+    .map(cb => parseInt(cb.value));
+
+  const data = {
+    title: form.title.value,
+    duration: parseInt(form.duration.value),
+    question_ids
+  };
+
+  try {
+    await fetch('/api/exams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    alert('考试创建成功!');
+    closeModal();
+    loadExams();
+    loadDashboard();
+  } catch (err) {
+    alert('创建失败: ' + err.message);
+  }
+}
+
+async function startExam(examId) {
+  try {
+    const res = await fetch(`/api/exams/${examId}`);
+    if (!res.ok) throw new Error('考试不存在');
+
+    const exam = await res.json();
+    currentExamId = examId;
+    timeLeft = exam.duration * 60;
+
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-exam').classList.add('active');
+    document.getElementById('examTitle').textContent = exam.title;
+
+    renderExam(exam);
+    startTimer();
+  } catch (err) {
+    alert('加载考试失败: ' + err.message);
+  }
+}
+
+function renderExam(exam) {
+  const content = document.getElementById('examContent');
+
+  let html = `
+    <div class="exam-header">
+      <div class="exam-info">
+        <span><strong>考试名称:</strong> ${escapeHtml(exam.title)}</span>
+        <span><strong>时长:</strong> ${exam.duration}分钟</span>
+        <span><strong>总分:</strong> ${exam.total_score}分</span>
+        <span><strong>题目数:</strong> ${exam.questions.length}道</span>
+      </div>
+      <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+    </div>
+
+    <div class="student-form">
+      <div class="form-group">
+        <label>姓名 *</label>
+        <input type="text" id="studentName" required>
+      </div>
+      <div class="form-group">
+        <label>学号</label>
+        <input type="text" id="studentId">
+      </div>
+    </div>
+
+    <form id="examForm" onsubmit="submitExam(event)">
+      ${exam.questions.map((q, i) => renderQuestion(q, i)).join('')}
+
+      <div class="submit-exam">
+        <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+          提交试卷
+        </button>
+      </div>
+    </form>
+  `;
+
+  content.innerHTML = html;
+}
+
+function renderQuestion(q, index) {
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+
+  let optionsHtml = '';
+
+  if (q.type === 'single') {
+    optionsHtml = `
+      <div class="question-options">
+        ${formatOptionsToLabels(q.options).map((opt, i) => `
+          <label>
+            <input type="radio" name="q_${q.id}" value="${opt.key}" required>
+            ${opt.key}. ${escapeHtml(opt.value)}
+          </label>
+        `).join('')}
+      </div>
+    `;
+  } else if (q.type === 'multiple') {
+    optionsHtml = `
+      <div class="question-options">
+        ${formatOptionsToLabels(q.options).map((opt, i) => `
+          <label>
+            <input type="checkbox" name="q_${q.id}" value="${opt.key}">
+            ${opt.key}. ${escapeHtml(opt.value)}
+          </label>
+        `).join('')}
+      </div>
+    `;
+  } else if (q.type === 'truefalse') {
+    optionsHtml = `
+      <div class="question-options">
+        <label><input type="radio" name="q_${q.id}" value="true"> 正确</label>
+        <label><input type="radio" name="q_${q.id}" value="false"> 错误</label>
+      </div>
+    `;
+  } else if (q.type === 'fill') {
+    optionsHtml = `
+      <div class="question-options">
+        <input type="text" name="q_${q.id}" placeholder="请输入答案">
+      </div>
+    `;
+  }
+
+  return `
+    <div class="question-card">
+      <div class="question-title">
+        ${index + 1}. ${escapeHtml(q.question)}
+        <span class="question-score">(${q.score}分)</span>
+      </div>
+      ${optionsHtml}
+    </div>
+  `;
+}
+
+function formatOptionsToLabels(options) {
+  try {
+    const opts = typeof options === 'string' ? JSON.parse(options) : options;
+    if (typeof opts === 'object' && !Array.isArray(opts)) {
+      return Object.entries(opts).map(([key, val]) => ({ key, value: val }));
+    }
+    if (Array.isArray(opts)) {
+      return opts.map((val, i) => ({ key: String.fromCharCode(65 + i), value: val }));
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function startTimer() {
+  if (examTimer) clearInterval(examTimer);
+
+  examTimer = setInterval(() => {
+    timeLeft--;
+    document.getElementById('timer').textContent = formatTime(timeLeft);
+
+    if (timeLeft <= 0) {
+      clearInterval(examTimer);
+      alert('考试时间到，系统将自动提交!');
+      document.getElementById('examForm').requestSubmit();
+    }
+  }, 1000);
+}
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
+async function submitExam(e) {
+  e.preventDefault();
+
+  if (!document.getElementById('studentName').value.trim()) {
+    alert('请输入姓名!');
+    return;
+  }
+
+  const form = e.target;
+  const answers = {};
+
+  form.querySelectorAll('input[name^="q_"]').forEach(input => {
+    const qId = input.name.replace('q_', '');
+    if (input.type === 'checkbox') {
+      if (!answers[qId]) answers[qId] = [];
+      if (input.checked) answers[qId].push(input.value);
+    } else {
+      answers[qId] = input.value;
+    }
+  });
+
+  const data = {
+    exam_id: currentExamId,
+    student_name: document.getElementById('studentName').value.trim(),
+    student_id: document.getElementById('studentId').value.trim(),
+    answers
+  };
+
+  try {
+    const res = await fetch('/api/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+
+    if (examTimer) clearInterval(examTimer);
+
+    showResult(result);
+  } catch (err) {
+    alert('提交失败: ' + err.message);
+  }
+}
+
+function showResult(result) {
+  const content = document.getElementById('examContent');
+  const percentage = result.percentage;
+  let grade = '';
+  let gradeColor = '';
+
+  if (percentage >= 90) { grade = '优秀'; gradeColor = '#27ae60'; }
+  else if (percentage >= 80) { grade = '良好'; gradeColor = '#2ecc71'; }
+  else if (percentage >= 70) { grade = '中等'; gradeColor = '#f39c12'; }
+  else if (percentage >= 60) { grade = '及格'; gradeColor = '#e67e22'; }
+  else { grade = '不及格'; gradeColor = '#e74c3c'; }
+
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
+  const totalCount = result.questionResults ? result.questionResults.length : 0;
+
+  let html = `
+    <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+      <h2 style="margin: 0 0 15px 0;">考试完成!</h2>
+      <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
+      <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
+      <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
+        答对 ${correctCount} / ${totalCount} 题
+      </div>
+    </div>
+
+    <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+      <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
+        <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
+      </button>
+      <button class="btn btn-primary" onclick="location.reload()">
+        返回首页
+      </button>
+    </div>
+
+    <div id="resultDetails" class="result-details" style="display: none;">
+  `;
+
+  if (result.questionResults) {
+    result.questionResults.forEach(q => {
+      const statusColor = q.isCorrect ? '#27ae60' : '#e74c3c';
+      const statusText = q.isCorrect ? '✓ 正确' : '✗ 错误';
+      const earnedScore = q.isCorrect ? q.score : 0;
+      
+      let optionsHtml = '';
+      if (q.options && (q.type === 'single' || q.type === 'multiple')) {
+        optionsHtml = `<div class="q-options"><ul>`;
+        for (const [key, val] of Object.entries(q.options)) {
+          const isUserAns = q.userAnswer && q.userAnswer.toUpperCase().includes(key);
+          const isCorrectAns = q.correctAnswer && q.correctAnswer.toUpperCase().includes(key);
+          let style = '';
+          if (isCorrectAns) style = 'background: #d4edda; border-color: #27ae60; font-weight: bold;';
+          else if (isUserAns && !isCorrectAns) style = 'background: #f8d7da; border-color: #e74c3c;';
+          optionsHtml += `<li style="padding: 8px; border-radius: 5px; margin: 5px 0; ${style}">${key}. ${escapeHtml(val)}</li>`;
+        }
+        optionsHtml += `</ul></div>`;
+      }
+
+      html += `
+        <div class="result-item" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span style="font-weight: bold; color: #2c3e50;">第${q.index}题 <span style="font-size: 12px; color: #7f8c8d;">(${typeMap[q.type] || q.type})</span></span>
+            <span style="color: ${statusColor}; font-weight: bold;">${statusText} (${earnedScore}/${q.score}分)</span>
+          </div>
+          <div style="color: #333; margin-bottom: 10px;">${escapeHtml(q.question)}</div>
+          ${optionsHtml}
+          <div style="display: flex; gap: 20px; margin-top: 10px; font-size: 14px;">
+            <span style="color: ${q.isCorrect ? '#27ae60' : '#e74c3c'};">
+              <strong>你的答案:</strong> ${escapeHtml(q.userAnswer)}
+            </span>
+            ${!q.isCorrect ? `
+            <span style="color: #27ae60;">
+              <strong>正确答案:</strong> ${escapeHtml(q.correctAnswer)}
+            </span>` : ''}
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  html += `
+    </div>
+  `;
+
+  content.innerHTML = html;
+}
+
+function toggleResultDetails() {
+  const details = document.getElementById('resultDetails');
+  const icon = document.getElementById('toggleIcon');
+  const text = document.getElementById('toggleText');
+  
+  if (details.style.display === 'none') {
+    details.style.display = 'block';
+    details.style.animation = 'fadeIn 0.3s ease';
+    icon.textContent = '▲';
+    text.textContent = '收起详细答案';
+  } else {
+    details.style.display = 'none';
+    icon.textContent = '▼';
+    text.textContent = '展开详细答案';
+  }
+}
+
+async function loadResults() {
+  try {
+    const res = await fetch('/api/results');
+    const results = await res.json();
+    const tbody = document.getElementById('resultsList');
+
+    if (results.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">暂无成绩记录</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = results.map(r => `
+      <tr class="result-row" onclick="viewResultDetail(${r.id})" style="cursor: pointer;">
+        <td>${escapeHtml(r.exam_title)}</td>
+        <td>${escapeHtml(r.student_name)}</td>
+        <td>${escapeHtml(r.student_id || '-')}</td>
+        <td><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
+        <td>${r.total_score}</td>
+        <td>${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    console.error('加载成绩失败:', err);
+  }
+}
+
+async function viewResultDetail(resultId) {
+  try {
+    const res = await fetch(`/api/results/${resultId}`);
+    if (!res.ok) throw new Error('成绩记录不存在');
+    const result = await res.json();
+
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-exam').classList.add('active');
+    document.getElementById('examTitle').textContent = '成绩详情 - ' + result.exam_title;
+
+    showResultDetailPage(result);
+  } catch (err) {
+    alert('加载详情失败: ' + err.message);
+  }
+}
+
+function showResultDetailPage(result) {
+  const content = document.getElementById('examContent');
+  const percentage = result.percentage;
+  let grade = '';
+  let gradeColor = '';
+
+  if (percentage >= 90) { grade = '优秀'; gradeColor = '#27ae60'; }
+  else if (percentage >= 80) { grade = '良好'; gradeColor = '#2ecc71'; }
+  else if (percentage >= 70) { grade = '中等'; gradeColor = '#f39c12'; }
+  else if (percentage >= 60) { grade = '及格'; gradeColor = '#e67e22'; }
+  else { grade = '不及格'; gradeColor = '#e74c3c'; }
+
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
+  const totalCount = result.questionResults ? result.questionResults.length : 0;
+
+  let html = `
+    <div class="result-info-bar" style="background: #ecf0f1; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <div>
+          <strong>考生:</strong> ${escapeHtml(result.student_name)} 
+          ${result.student_id ? ` | <strong>学号:</strong> ${escapeHtml(result.student_id)}` : ''}
+        </div>
+        <div>
+          <strong>交卷时间:</strong> ${new Date(result.submitted_at).toLocaleString('zh-CN')}
+        </div>
+      </div>
+    </div>
+
+    <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+      <h2 style="margin: 0 0 15px 0;">考试成绩</h2>
+      <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
+      <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
+      <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
+        答对 ${correctCount} / ${totalCount} 题
+      </div>
+    </div>
+
+    <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+      <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
+        <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
+      </button>
+      <button class="btn btn-primary" onclick="location.reload()">
+        返回首页
+      </button>
+    </div>
+
+    <div id="resultDetails" class="result-details" style="display: none;">
+  `;
+
+  if (result.questionResults) {
+    result.questionResults.forEach(q => {
+      const statusColor = q.isCorrect ? '#27ae60' : '#e74c3c';
+      const statusText = q.isCorrect ? '✓ 正确' : '✗ 错误';
+      const earnedScore = q.isCorrect ? q.score : 0;
+      
+      let optionsHtml = '';
+      if (q.options && (q.type === 'single' || q.type === 'multiple')) {
+        optionsHtml = `<div class="q-options"><ul>`;
+        for (const [key, val] of Object.entries(q.options)) {
+          const isUserAns = q.userAnswer && q.userAnswer.toUpperCase().includes(key);
+          const isCorrectAns = q.correctAnswer && q.correctAnswer.toUpperCase().includes(key);
+          let style = '';
+          if (isCorrectAns) style = 'background: #d4edda; border-color: #27ae60; font-weight: bold;';
+          else if (isUserAns && !isCorrectAns) style = 'background: #f8d7da; border-color: #e74c3c;';
+          optionsHtml += `<li style="padding: 8px; border-radius: 5px; margin: 5px 0; ${style}">${key}. ${escapeHtml(val)}</li>`;
+        }
+        optionsHtml += `</ul></div>`;
+      }
+
+      html += `
+        <div class="result-item" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span style="font-weight: bold; color: #2c3e50;">第${q.index}题 <span style="font-size: 12px; color: #7f8c8d;">(${typeMap[q.type] || q.type})</span></span>
+            <span style="color: ${statusColor}; font-weight: bold;">${statusText} (${earnedScore}/${q.score}分)</span>
+          </div>
+          <div style="color: #333; margin-bottom: 10px;">${escapeHtml(q.question)}</div>
+          ${optionsHtml}
+          <div style="display: flex; gap: 20px; margin-top: 10px; font-size: 14px;">
+            <span style="color: ${q.isCorrect ? '#27ae60' : '#e74c3c'};">
+              <strong>你的答案:</strong> ${escapeHtml(q.userAnswer)}
+            </span>
+            ${!q.isCorrect ? `
+            <span style="color: #27ae60;">
+              <strong>正确答案:</strong> ${escapeHtml(q.correctAnswer)}
+            </span>` : ''}
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  html += `
+    </div>
+  `;
+
+  content.innerHTML = html;
+}
+
+function closeModal() {
+  document.getElementById('modal').style.display = 'none';
+}
+
+window.onclick = function(e) {
+  if (e.target.className === 'modal') {
+    closeModal();
+  }
+};
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  const div = document.createElement('div');
+  div.textContent = String(str);
+  return div.innerHTML;
+}
