@@ -445,6 +445,25 @@ function downloadFile(content, filename, mimeType) {
   URL.revokeObjectURL(url);
 }
 
+async function clearAllQuestions() {
+  if (!confirm('⚠️ 危险操作！\n\n确定要清空全部题库吗？\n此操作不可恢复，所有题目将被永久删除！')) {
+    return;
+  }
+  if (!confirm('🔥 最后确认！\n\n您确定要清空全部题库吗？\n点击确定后将删除所有题目。')) {
+    return;
+  }
+  try {
+    await fetch('/api/questions/clear', { method: 'DELETE' });
+    questionCache.invalidate();
+    cachedQuestions = null;
+    loadQuestions();
+    loadDashboard();
+    alert('题库已清空');
+  } catch (err) {
+    alert('清空失败: ' + err.message);
+  }
+}
+
 async function loadExams() {
   try {
     const res = await fetch('/api/exams');

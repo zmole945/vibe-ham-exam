@@ -114,8 +114,34 @@ app.get('/api/questions', (req, res) => {
   query += ' ORDER BY sort_order ASC';
   const result = db.exec(query, params);
   const questions = resultToObjects(result);
-  questions.forEach(q => q.options = q.options ? JSON.parse(q.options) : null);
+  questions.forEach(q => {
+    if (q.options) {
+      try {
+        q.options = JSON.parse(q.options);
+      } catch (e) {
+        const opts = {};
+        const lines = q.options.split('\n');
+        lines.forEach(line => {
+          const match = line.match(/^([A-D])\.\s*(.+)$/);
+          if (match) opts[match[1]] = match[2].trim();
+        });
+        q.options = Object.keys(opts).length > 0 ? opts : null;
+      }
+    } else {
+      q.options = null;
+    }
+  });
   res.json(questions);
+});
+
+app.delete('/api/questions/clear', (req, res) => {
+  try {
+    db.run('DELETE FROM questions');
+    saveDb();
+    res.json({ message: '题库已清空' });
+  } catch (err) {
+    res.status(500).json({ error: '清空失败' });
+  }
 });
 
 app.post('/api/questions', (req, res) => {
@@ -162,7 +188,7 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
       data.forEach(row => {
         const type = row['题型'] || row['type'] || 'single';
         const question = row['题目'] || row['question'];
-        const options = row['选项'] || row['options'];
+        let options = row['选项JSON'] || row['选项'] || row['options'];
         const answer = row['答案'] || row['answer'];
         const score = row['分值'] || row['score'] || 5;
         const level = row['级别'] || row['level'] || 'C';
@@ -171,7 +197,22 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
           const id = generateId('questions');
           let formattedOptions = null;
           if (options) {
-            formattedOptions = typeof options === 'string' ? options : JSON.stringify(options);
+            if (typeof options === 'string') {
+              options = options.trim();
+              if (options.startsWith('{')) {
+                formattedOptions = options;
+              } else {
+                const opts = {};
+                const lines = options.split('\n');
+                lines.forEach(line => {
+                  const match = line.match(/^([A-D])\.\s*(.+)$/);
+                  if (match) opts[match[1]] = match[2].trim();
+                });
+                formattedOptions = JSON.stringify(opts);
+              }
+            } else {
+              formattedOptions = JSON.stringify(options);
+            }
           }
           db.run('INSERT INTO questions (id, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [id, type, question, formattedOptions, String(answer), score, level]);
@@ -233,9 +274,11 @@ app.get('/api/questions/export/excel', (req, res) => {
         try {
           const opts = JSON.parse(q.options);
           if (typeof opts === 'object' && !Array.isArray(opts)) {
-            optionsStr = Object.entries(opts).map(([k, v]) => `${k}. ${v}`).join('\n');
+            optionsStr = q.options;
           } else if (Array.isArray(opts)) {
-            optionsStr = opts.map((v, i) => `${String.fromCharCode(65 + i)}. ${v}`).join('\n');
+            const obj = {};
+            opts.forEach((v, i) => { obj[String.fromCharCode(65 + i)] = v; });
+            optionsStr = JSON.stringify(obj);
           }
         } catch (e) {
           optionsStr = q.options;
@@ -246,7 +289,7 @@ app.get('/api/questions/export/excel', (req, res) => {
         '题型': q.type === 'single' ? '单选题' : q.type === 'multiple' ? '多选题' : q.type === 'truefalse' ? '判断题' : '填空题',
         '级别': q.level === 'A' ? 'A级' : q.level === 'B' ? 'B级' : 'C级',
         '题目': q.question,
-        '选项': optionsStr,
+        '选项JSON': optionsStr,
         '答案': q.answer,
         '分值': q.score
       };
@@ -257,7 +300,7 @@ app.get('/api/questions/export/excel', (req, res) => {
     xlsx.utils.book_append_sheet(workbook, worksheet, '题库');
     
     const colWidths = [
-      { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 50 }, { wch: 30 }, { wch: 15 }, { wch: 8 }
+      { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 50 }, { wch: 40 }, { wch: 15 }, { wch: 8 }
     ];
     worksheet['!cols'] = colWidths;
     
