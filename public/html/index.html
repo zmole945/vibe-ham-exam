@@ -42,23 +42,44 @@
         </div>
       </section>
 
-      <section id="page-questions" class="page">
-        <h2>题库管理</h2>
-        <div class="toolbar">
-          <button class="btn btn-primary" onclick="showQuestionModal()">添加题目</button>
-          <label class="btn btn-secondary">
-            批量导入Excel
-            <input type="file" accept=".xlsx,.xls,.pdf,.txt,.csv" onchange="importQuestions(this)" hidden>
-          </label>
+      <section id="page-questions" class="page questions-page">
+        <div class="questions-header">
+          <h2>题库管理</h2>
+          <div class="toolbar">
+            <button class="btn btn-primary" onclick="showQuestionModal()">添加题目</button>
+            <label class="btn btn-secondary">
+              批量导入Excel
+              <input type="file" accept=".xlsx,.xls,.pdf,.txt,.csv" onchange="importQuestions(this)" hidden>
+            </label>
+          </div>
+          <div class="level-tabs" id="levelTabs">
+            <button class="level-tab active" data-level="" onclick="filterByLevel('')">
+              <span class="tab-label">全部</span>
+              <span class="tab-count" id="count-all">0</span>
+            </button>
+            <button class="level-tab" data-level="A" onclick="filterByLevel('A')">
+              <span class="tab-label">A级题目</span>
+              <span class="tab-count" id="count-A">0</span>
+            </button>
+            <button class="level-tab" data-level="B" onclick="filterByLevel('B')">
+              <span class="tab-label">B级题目</span>
+              <span class="tab-count" id="count-B">0</span>
+            </button>
+            <button class="level-tab" data-level="C" onclick="filterByLevel('C')">
+              <span class="tab-label">C级题目</span>
+              <span class="tab-count" id="count-C">0</span>
+            </button>
+          </div>
+          <div class="pagination-bar" id="paginationBar" style="display:none;">
+            <button class="btn btn-secondary" id="prevPage" onclick="goToPage(currentPage - 1)">上一页</button>
+            <span id="pageInfo">第 1 / 1 页</span>
+            <span id="totalCount" style="color:#666;"></span>
+            <button class="btn btn-secondary" id="nextPage" onclick="goToPage(currentPage + 1)">下一页</button>
+          </div>
         </div>
-        <div class="level-stats" id="levelStats" style="display: flex; gap: 15px; margin-bottom: 20px;"></div>
-        <div class="level-filter" style="margin-bottom: 20px;">
-          <button class="btn active" onclick="filterByLevel('')" data-level="">全部</button>
-          <button class="btn" onclick="filterByLevel('A')" data-level="A" style="background:#e74c3c;color:white;">A级</button>
-          <button class="btn" onclick="filterByLevel('B')" data-level="B" style="background:#f39c12;color:white;">B级</button>
-          <button class="btn" onclick="filterByLevel('C')" data-level="C" style="background:#3498db;color:white;">C级</button>
+        <div class="questions-content">
+          <div class="question-list" id="questionList"></div>
         </div>
-        <div class="question-list" id="questionList"></div>
       </section>
 
       <section id="page-exams" class="page">

@@ -313,8 +313,11 @@ app.get('/api/exams', (req, res) => {
 app.post('/api/exams', (req, res) => {
   const { title, duration, question_ids, total_score } = req.body;
   const id = generateId('exams');
+  const examTitle = (title && title.trim()) ? title : `考试${id}`;
+  const examDuration = duration || 60;
+  const examTotalScore = total_score || 100;
   db.run('INSERT INTO exams (id, title, duration, total_score) VALUES (?, ?, ?, ?)',
-    [id, title, duration || 60, total_score || 100]);
+    [id, examTitle, examDuration, examTotalScore]);
 
   if (question_ids && question_ids.length > 0) {
     question_ids.forEach(qid => {

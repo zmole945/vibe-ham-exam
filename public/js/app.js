@@ -2,10 +2,70 @@ let currentExamId = null;
 let examTimer = null;
 let timeLeft = 0;
 
+const questionCache = {
+  data: null,
+  timestamp: 0,
+  ttl: 5 * 60 * 1000,
+  
+  isValid() {
+    return this.data && (Date.now() - this.timestamp) < this.ttl;
+  },
+  
+  set(questions) {
+    this.data = questions;
+    this.timestamp = Date.now();
+    try {
+      localStorage.setItem('questionCache', JSON.stringify({
+        data: questions,
+        timestamp: this.timestamp
+      }));
+    } catch (e) {}
+  },
+  
+  get() {
+    if (this.isValid()) return this.data;
+    try {
+      const cached = localStorage.getItem('questionCache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if ((Date.now() - parsed.timestamp) < this.ttl) {
+          this.data = parsed.data;
+          this.timestamp = parsed.timestamp;
+          return this.data;
+        }
+      }
+    } catch (e) {}
+    return null;
+  },
+  
+  invalidate() {
+    this.data = null;
+    this.timestamp = 0;
+    try {
+      localStorage.removeItem('questionCache');
+    } catch (e) {}
+  }
+};
+
+let currentLevelFilter = '';
+let cachedQuestions = null;
+let isLoading = false;
+
 document.addEventListener('DOMContentLoaded', () => {
   initNavigation();
   loadDashboard();
+  preloadQuestions();
 });
+
+function preloadQuestions() {
+  fetch('/api/questions')
+    .then(res => res.json())
+    .then(data => {
+      questionCache.set(data);
+      cachedQuestions = data;
+    })
+    .catch(err => console.log('预加载失败:', err));
+}
 
 function initNavigation() {
   document.querySelectorAll('nav button').forEach(btn => {
@@ -40,53 +100,88 @@ async function loadDashboard() {
   }
 }
 
-let currentLevelFilter = '';
-
 async function loadQuestions() {
+  const list = document.getElementById('questionList');
+  list.innerHTML = '<div class="loading" style="text-align:center;padding:40px;"><div style="font-size:20px;">加载中...</div></div>';
+  
   try {
-    const url = currentLevelFilter ? `/api/questions?level=${currentLevelFilter}` : '/api/questions';
-    const [res, allRes] = await Promise.all([
-      fetch(url),
-      fetch('/api/questions')
-    ]);
+    const res = await fetch('/api/questions');
     const questions = await res.json();
-    const allQuestions = await allRes.json();
-    const list = document.getElementById('questionList');
+    
+    cachedQuestions = questions;
+    questionCache.set(questions);
+    
+    renderQuestionList(questions);
+  } catch (err) {
+    console.error('加载题库失败:', err);
+    list.innerHTML = '<p class="export-hint">加载失败，请刷新重试</p>';
+  }
+}
 
-    const levelStats = { A: 0, B: 0, C: 0 };
-    allQuestions.forEach(q => {
-      if (levelStats[q.level] !== undefined) levelStats[q.level]++;
-    });
+function renderQuestionList(questions) {
+  const list = document.getElementById('questionList');
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
 
-    const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
-    const levelStatsHtml = document.getElementById('levelStats');
-    levelStatsHtml.innerHTML = `
-      <div style="background: ${levelColors.A}; color: white; padding: 10px 20px; border-radius: 8px;">
-        <div style="font-size: 24px; font-weight: bold;">${levelStats.A}</div>
-        <div style="font-size: 12px;">A级题目</div>
-      </div>
-      <div style="background: ${levelColors.B}; color: white; padding: 10px 20px; border-radius: 8px;">
-        <div style="font-size: 24px; font-weight: bold;">${levelStats.B}</div>
-        <div style="font-size: 12px;">B级题目</div>
-      </div>
-      <div style="background: ${levelColors.C}; color: white; padding: 10px 20px; border-radius: 8px;">
-        <div style="font-size: 24px; font-weight: bold;">${levelStats.C}</div>
-        <div style="font-size: 12px;">C级题目</div>
-      </div>
-    `;
+  let filteredQuestions = questions;
+  if (currentLevelFilter) {
+    filteredQuestions = questions.filter(q => q.level === currentLevelFilter);
+  }
 
-    if (questions.length === 0) {
-      list.innerHTML = '<p class="export-hint">暂无题目，请添加或导入题目</p>';
-      return;
+  const levelStats = { A: 0, B: 0, C: 0 };
+  questions.forEach(q => {
+    if (levelStats[q.level] !== undefined) levelStats[q.level]++;
+  });
+
+  document.getElementById('count-all').textContent = questions.length;
+  document.getElementById('count-A').textContent = levelStats.A;
+  document.getElementById('count-B').textContent = levelStats.B;
+  document.getElementById('count-C').textContent = levelStats.C;
+
+  document.querySelectorAll('.level-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.level === currentLevelFilter);
+  });
+
+  if (filteredQuestions.length === 0) {
+    list.innerHTML = '<p class="export-hint">暂无题目，请添加或导入题目</p>';
+    document.getElementById('paginationBar').style.display = 'none';
+    return;
+  }
+
+  const pageSize = 50;
+  const totalPages = Math.ceil(filteredQuestions.length / pageSize);
+  window.currentPage = 1;
+  window.totalPages = totalPages;
+
+  function updatePagination() {
+    const paginationBar = document.getElementById('paginationBar');
+    const pageInfo = document.getElementById('pageInfo');
+    const totalCount = document.getElementById('totalCount');
+    const prevBtn = document.getElementById('prevPage');
+    const nextBtn = document.getElementById('nextPage');
+    
+    if (totalPages > 1) {
+      paginationBar.style.display = 'flex';
+      pageInfo.textContent = `第 ${window.currentPage} / ${totalPages} 页`;
+      totalCount.textContent = `共 ${filteredQuestions.length} 道题`;
+      prevBtn.disabled = window.currentPage === 1;
+      nextBtn.disabled = window.currentPage === totalPages;
+    } else {
+      paginationBar.style.display = 'none';
     }
+  }
 
-    const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
-    const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+  function renderPage(page) {
+    const start = (page - 1) * pageSize;
+    const end = start + pageSize;
+    const pageQuestions = filteredQuestions.slice(start, end);
 
-    list.innerHTML = questions.map(q => `
-      <div class="question-item">
+    list.innerHTML = pageQuestions.map(q => `
+      <div class="question-item" id="q-${q.id}">
         <div class="question-meta">
           <span class="level-badge" style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">${levelMap[q.level] || 'C级'}</span>
+          <span>题号: ${q.question_no || '-'}</span>
           <span>题型: ${typeMap[q.type] || q.type}</span>
           <span>分值: ${q.score}分</span>
         </div>
@@ -96,17 +191,46 @@ async function loadQuestions() {
         <button class="btn btn-danger" onclick="deleteQuestion(${q.id})" style="margin-top:10px">删除</button>
       </div>
     `).join('');
-  } catch (err) {
-    console.error('加载题库失败:', err);
+
+    updatePagination();
   }
+
+  window.goToPage = function(page) {
+    if (page < 1 || page > totalPages) return;
+    window.currentPage = page;
+    renderPage(window.currentPage);
+    document.querySelector('.questions-content').scrollTop = 0;
+  };
+
+  renderPage(1);
 }
 
 function filterByLevel(level) {
-  currentLevelFilter = level;
-  loadQuestions();
-  document.querySelectorAll('.level-filter button').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.level === level);
+  if (currentLevelFilter === level) {
+    currentLevelFilter = '';
+  } else {
+    currentLevelFilter = level;
+  }
+  
+  document.querySelectorAll('.level-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.level === currentLevelFilter);
   });
+  
+  if (cachedQuestions) {
+    renderQuestionList(cachedQuestions);
+  }
+}
+
+async function deleteQuestion(id) {
+  if (!confirm('确定要删除这道题目吗?')) return;
+  try {
+    await fetch(`/api/questions/${id}`, { method: 'DELETE' });
+    questionCache.invalidate();
+    cachedQuestions = null;
+    loadQuestions();
+  } catch (err) {
+    alert('删除失败');
+  }
 }
 
 function formatOptions(options) {
@@ -122,12 +246,6 @@ function formatOptions(options) {
   } catch {
     return escapeHtml(String(options));
   }
-}
-
-async function deleteQuestion(id) {
-  if (!confirm('确定要删除这道题目吗?')) return;
-  await fetch(`/api/questions/${id}`, { method: 'DELETE' });
-  loadQuestions();
 }
 
 function showQuestionModal(question = null) {
@@ -204,6 +322,8 @@ async function saveQuestion(e, id) {
   }
 
   closeModal();
+  questionCache.invalidate();
+  cachedQuestions = null;
   loadQuestions();
 }
 
@@ -220,6 +340,8 @@ async function importQuestions(input) {
     });
     const data = await res.json();
     alert(data.message);
+    questionCache.invalidate();
+    cachedQuestions = null;
     loadQuestions();
     loadDashboard();
   } catch (err) {
@@ -274,7 +396,7 @@ async function showExamModal() {
     <form onsubmit="createExam(event)">
       <div class="form-group">
         <label>考试名称</label>
-        <input type="text" name="title" required placeholder="例如: 期末考试">
+        <input type="text" name="title" placeholder="例如: 期末考试">
       </div>
       <div class="form-group">
         <label>考试时长 (分钟)</label>
@@ -393,12 +515,12 @@ function renderExam(exam) {
 
     <div class="student-form">
       <div class="form-group">
-        <label>姓名 *</label>
-        <input type="text" id="studentName" required>
+        <label>姓名</label>
+        <input type="text" id="studentName" placeholder="选填">
       </div>
       <div class="form-group">
         <label>学号</label>
-        <input type="text" id="studentId">
+        <input type="text" id="studentId" placeholder="选填">
       </div>
     </div>
 
@@ -508,11 +630,6 @@ function formatTime(seconds) {
 async function submitExam(e) {
   e.preventDefault();
 
-  if (!document.getElementById('studentName').value.trim()) {
-    alert('请输入姓名!');
-    return;
-  }
-
   const form = e.target;
   const answers = {};
 
@@ -526,10 +643,13 @@ async function submitExam(e) {
     }
   });
 
+  const studentName = document.getElementById('studentName').value.trim();
+  const studentId = document.getElementById('studentId').value.trim();
+
   const data = {
     exam_id: currentExamId,
-    student_name: document.getElementById('studentName').value.trim(),
-    student_id: document.getElementById('studentId').value.trim(),
+    student_name: studentName || '匿名考生',
+    student_id: studentId || null,
     answers
   };
 
