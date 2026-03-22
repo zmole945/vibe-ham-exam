@@ -511,6 +511,27 @@ app.get('/api/results/:id', (req, res) => {
   });
 });
 
+app.delete('/api/exams/:id', (req, res) => {
+  const examId = parseInt(req.params.id);
+  try {
+    db.run('DELETE FROM exam_questions WHERE exam_id = ?', [examId]);
+    db.run('DELETE FROM exams WHERE id = ?', [examId]);
+    res.json({ message: '考试删除成功' });
+  } catch (err) {
+    res.status(500).json({ error: '删除失败' });
+  }
+});
+
+app.delete('/api/results/:id', (req, res) => {
+  const resultId = parseInt(req.params.id);
+  try {
+    db.run('DELETE FROM results WHERE id = ?', [resultId]);
+    res.json({ message: '成绩记录删除成功' });
+  } catch (err) {
+    res.status(500).json({ error: '删除失败' });
+  }
+});
+
 app.get('/api/stats', (req, res) => {
   const qCount = db.exec('SELECT COUNT(*) as count FROM questions');
   const eCount = db.exec('SELECT COUNT(*) as count FROM exams');

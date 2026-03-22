@@ -252,6 +252,27 @@ async function deleteQuestion(id) {
   }
 }
 
+async function deleteExam(id) {
+  if (!confirm('确定要删除这场考试吗?')) return;
+  try {
+    await fetch(`/api/exams/${id}`, { method: 'DELETE' });
+    loadExams();
+    loadDashboard();
+  } catch (err) {
+    alert('删除失败');
+  }
+}
+
+async function deleteResult(id) {
+  if (!confirm('确定要删除这条成绩记录吗?')) return;
+  try {
+    await fetch(`/api/results/${id}`, { method: 'DELETE' });
+    loadResults();
+  } catch (err) {
+    alert('删除失败');
+  }
+}
+
 function formatOptions(options) {
   try {
     const opts = typeof options === 'string' ? JSON.parse(options) : options;
@@ -393,6 +414,7 @@ async function loadExams() {
         </div>
         <div class="exam-actions">
           <button class="btn btn-primary" onclick="startExam(${e.id})">参加考试</button>
+          <button class="btn btn-danger" onclick="deleteExam(${e.id})" style="margin-left: 10px;">删除</button>
         </div>
       </div>
     `).join('');
@@ -402,7 +424,13 @@ async function loadExams() {
 }
 
 async function showExamModal() {
-  const questions = await fetch('/api/questions').then(r => r.json());
+  let questions = cachedQuestions;
+  
+  if (!questions) {
+    questions = await fetch('/api/questions').then(r => r.json());
+    cachedQuestions = questions;
+    questionCache.set(questions);
+  }
 
   const modal = document.getElementById('modal');
   const body = document.getElementById('modal-body');
@@ -438,18 +466,8 @@ async function showExamModal() {
           </label>
           <button type="button" class="btn btn-secondary" onclick="selectAllQuestions()" style="padding: 5px 10px; font-size: 12px;">全选</button>
         </div>
-        <div style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
-          ${questions.map((q, i) => `
-            <div class="question-checkbox" data-level="${q.level}">
-              <div class="checkbox-group">
-                <input type="checkbox" name="questions" value="${q.id}" id="q${q.id}" class="question-check">
-                <label for="q${q.id}">
-                  <span style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 1px 6px; border-radius: 3px; font-size: 10px;">${levelMap[q.level] || 'C级'}</span>
-                  ${escapeHtml(q.question.substring(0, 60))}${q.question.length > 60 ? '...' : ''}
-                </label>
-              </div>
-            </div>
-          `).join('')}
+        <div id="examQuestionList" style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
+          ${renderExamQuestionList(questions)}
         </div>
       </div>
       <button type="submit" class="btn btn-primary">创建考试</button>
@@ -457,6 +475,23 @@ async function showExamModal() {
   `;
 
   modal.style.display = 'block';
+}
+
+function renderExamQuestionList(questions) {
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+  
+  return questions.map((q, i) => `
+    <div class="question-checkbox" data-level="${q.level}">
+      <div class="checkbox-group">
+        <input type="checkbox" name="questions" value="${q.id}" id="eq${q.id}" class="question-check">
+        <label for="eq${q.id}">
+          <span style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 1px 6px; border-radius: 3px; font-size: 10px;">${levelMap[q.level] || 'C级'}</span>
+          ${escapeHtml(q.question.substring(0, 60))}${q.question.length > 60 ? '...' : ''}
+        </label>
+      </div>
+    </div>
+  `).join('');
 }
 
 function toggleLevelFilter(checkbox, level) {
@@ -800,18 +835,22 @@ async function loadResults() {
     const tbody = document.getElementById('resultsList');
 
     if (results.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">暂无成绩记录</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">暂无成绩记录</td></tr>';
       return;
     }
 
     tbody.innerHTML = results.map(r => `
-      <tr class="result-row" onclick="viewResultDetail(${r.id})" style="cursor: pointer;">
+      <tr class="result-row">
         <td>${escapeHtml(r.exam_title)}</td>
         <td>${escapeHtml(r.student_name)}</td>
         <td>${escapeHtml(r.student_id || '-')}</td>
         <td><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
         <td>${r.total_score}</td>
         <td>${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
+        <td>
+          <button class="btn btn-secondary" onclick="viewResultDetail(${r.id})">查看</button>
+          <button class="btn btn-danger" onclick="deleteResult(${r.id})" style="margin-left: 5px;">删除</button>
+        </td>
       </tr>
     `).join('');
   } catch (err) {
