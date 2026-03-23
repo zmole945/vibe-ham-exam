@@ -997,16 +997,39 @@ function toggleResultDetails() {
   const details = document.getElementById('resultDetails');
   const icon = document.getElementById('toggleIcon');
   const text = document.getElementById('toggleText');
+  const navigator = document.getElementById('resultNavigator');
   
   if (details.style.display === 'none') {
     details.style.display = 'block';
     details.style.animation = 'fadeIn 0.3s ease';
     icon.textContent = '▲';
     text.textContent = '收起详细答案';
+    if (navigator) navigator.style.display = 'block';
   } else {
     details.style.display = 'none';
     icon.textContent = '▼';
     text.textContent = '展开详细答案';
+    if (navigator) navigator.style.display = 'none';
+  }
+}
+
+function scrollToResultQuestion(index) {
+  const item = document.getElementById(`result-question-${index}`);
+  const scrollContainer = document.querySelector('#resultDetails .questions-scroll');
+  if (item && scrollContainer) {
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    const scrollTop = scrollContainer.scrollTop + itemRect.top - containerRect.top - 50;
+    
+    scrollContainer.scrollTo({
+      top: scrollTop,
+      behavior: 'smooth'
+    });
+    
+    item.style.boxShadow = '0 0 0 3px #3498db';
+    setTimeout(() => {
+      item.style.boxShadow = '';
+    }, 1500);
   }
 }
 
@@ -1073,40 +1096,7 @@ function showResultDetailPage(result) {
   const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
   const totalCount = result.questionResults ? result.questionResults.length : 0;
 
-  let html = `
-    <div class="result-info-bar" style="background: #ecf0f1; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-        <div>
-          <strong>考生:</strong> ${escapeHtml(result.student_name)} 
-          ${result.student_id ? ` | <strong>学号:</strong> ${escapeHtml(result.student_id)}` : ''}
-        </div>
-        <div>
-          <strong>交卷时间:</strong> ${new Date(result.submitted_at).toLocaleString('zh-CN')}
-        </div>
-      </div>
-    </div>
-
-    <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
-      <h2 style="margin: 0 0 15px 0;">考试成绩</h2>
-      <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
-      <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
-      <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
-        答对 ${correctCount} / ${totalCount} 题
-      </div>
-    </div>
-
-    <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
-      <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
-        <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
-      </button>
-      <button class="btn btn-primary" onclick="location.reload()">
-        返回首页
-      </button>
-    </div>
-
-    <div id="resultDetails" class="result-details" style="display: none;">
-  `;
-
+  let questionsHtml = '';
   if (result.questionResults) {
     result.questionResults.forEach(q => {
       const statusColor = q.isCorrect ? '#27ae60' : '#e74c3c';
@@ -1127,8 +1117,8 @@ function showResultDetailPage(result) {
         optionsHtml += `</ul></div>`;
       }
 
-      html += `
-        <div class="result-item" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+      questionsHtml += `
+        <div class="result-item" id="result-question-${q.index}" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span style="font-weight: bold; color: #2c3e50;">第${q.index}题 <span style="font-size: 12px; color: #7f8c8d;">(${typeMap[q.type] || q.type})</span></span>
             <span style="color: ${statusColor}; font-weight: bold;">${statusText} (${earnedScore}/${q.score}分)</span>
@@ -1149,7 +1139,63 @@ function showResultDetailPage(result) {
     });
   }
 
-  html += `
+  let html = `
+    <div class="result-layout">
+      <div class="result-main">
+        <div class="result-info-bar" style="background: #ecf0f1; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div>
+              <strong>考生:</strong> ${escapeHtml(result.student_name)} 
+              ${result.student_id ? ` | <strong>学号:</strong> ${escapeHtml(result.student_id)}` : ''}
+            </div>
+            <div>
+              <strong>交卷时间:</strong> ${new Date(result.submitted_at).toLocaleString('zh-CN')}
+            </div>
+          </div>
+        </div>
+
+        <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+          <h2 style="margin: 0 0 15px 0;">考试成绩</h2>
+          <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
+          <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
+          <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
+            答对 ${correctCount} / ${totalCount} 题
+          </div>
+        </div>
+
+        <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+          <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
+            <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
+          </button>
+          <button class="btn btn-primary" onclick="location.reload()">
+            返回首页
+          </button>
+        </div>
+
+        <div id="resultDetails" class="result-details" style="display: none;">
+          <div class="questions-scroll">
+            ${questionsHtml}
+          </div>
+        </div>
+      </div>
+      
+      <div class="result-navigator" id="resultNavigator" style="display: none;">
+        <div class="navigator-header">
+          <span>答题卡</span>
+          <span class="navigator-stats">正确: ${correctCount} / ${totalCount}</span>
+        </div>
+        <div class="navigator-grid">
+          ${result.questionResults ? result.questionResults.map(q => `
+            <div class="nav-item ${q.isCorrect ? 'correct' : 'wrong'}" onclick="scrollToResultQuestion(${q.index})">
+              ${q.index}
+            </div>
+          `).join('') : ''}
+        </div>
+        <div class="navigator-legend">
+          <span class="legend-item"><span class="legend-dot correct"></span> 正确</span>
+          <span class="legend-item"><span class="legend-dot wrong"></span> 错误</span>
+        </div>
+      </div>
     </div>
   `;
 
@@ -1349,31 +1395,7 @@ function showPracticeResult(result, level) {
   const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
   const totalCount = result.questionResults ? result.questionResults.length : 0;
 
-  let html = `
-    <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
-      <h2 style="margin: 0 0 15px 0;">练习完成!</h2>
-      <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
-      <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
-      <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
-        答对 ${correctCount} / ${totalCount} 题
-      </div>
-      <div style="margin-top: 10px; font-size: 14px; opacity: 0.8;">
-        <span style="background: ${levelColors[level]}; padding: 2px 10px; border-radius: 4px;">${level}级练习</span>
-      </div>
-    </div>
-
-    <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
-      <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
-        <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
-      </button>
-      <button class="btn btn-primary" onclick="location.reload()">
-        返回首页
-      </button>
-    </div>
-
-    <div id="resultDetails" class="result-details" style="display: none;">
-  `;
-
+  let questionsHtml = '';
   if (result.questionResults) {
     result.questionResults.forEach(q => {
       const statusColor = q.isCorrect ? '#27ae60' : '#e74c3c';
@@ -1394,8 +1416,8 @@ function showPracticeResult(result, level) {
         optionsHtml += `</ul></div>`;
       }
 
-      html += `
-        <div class="result-item" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+      questionsHtml += `
+        <div class="result-item" id="result-question-${q.index}" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span style="font-weight: bold; color: #2c3e50;">第${q.index}题 <span style="font-size: 12px; color: #7f8c8d;">(${typeMap[q.type] || q.type})</span></span>
             <span style="color: ${statusColor}; font-weight: bold;">${statusText} (${earnedScore}/${q.score}分)</span>
@@ -1416,7 +1438,54 @@ function showPracticeResult(result, level) {
     });
   }
 
-  html += `
+  let html = `
+    <div class="result-layout">
+      <div class="result-main">
+        <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+          <h2 style="margin: 0 0 15px 0;">练习完成!</h2>
+          <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
+          <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
+          <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
+            答对 ${correctCount} / ${totalCount} 题
+          </div>
+          <div style="margin-top: 10px; font-size: 14px; opacity: 0.8;">
+            <span style="background: ${levelColors[level]}; padding: 2px 10px; border-radius: 4px;">${level}级练习</span>
+          </div>
+        </div>
+
+        <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+          <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
+            <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
+          </button>
+          <button class="btn btn-primary" onclick="location.reload()">
+            返回首页
+          </button>
+        </div>
+
+        <div id="resultDetails" class="result-details" style="display: none;">
+          <div class="questions-scroll">
+            ${questionsHtml}
+          </div>
+        </div>
+      </div>
+      
+      <div class="result-navigator" id="resultNavigator" style="display: none;">
+        <div class="navigator-header">
+          <span>答题卡</span>
+          <span class="navigator-stats">正确: ${correctCount} / ${totalCount}</span>
+        </div>
+        <div class="navigator-grid">
+          ${result.questionResults ? result.questionResults.map(q => `
+            <div class="nav-item ${q.isCorrect ? 'correct' : 'wrong'}" onclick="scrollToResultQuestion(${q.index})">
+              ${q.index}
+            </div>
+          `).join('') : ''}
+        </div>
+        <div class="navigator-legend">
+          <span class="legend-item"><span class="legend-dot correct"></span> 正确</span>
+          <span class="legend-item"><span class="legend-dot wrong"></span> 错误</span>
+        </div>
+      </div>
     </div>
   `;
 
