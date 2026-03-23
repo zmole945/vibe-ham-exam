@@ -631,39 +631,62 @@ function renderExam(exam) {
   const content = document.getElementById('examContent');
 
   let html = `
-    <div class="exam-header">
-      <div class="exam-info">
-        <span><strong>考试名称:</strong> ${escapeHtml(exam.title)}</span>
-        <span><strong>时长:</strong> ${exam.duration}分钟</span>
-        <span><strong>总分:</strong> ${exam.total_score}分</span>
-        <span><strong>题目数:</strong> ${exam.questions.length}道</span>
+    <div class="exam-layout">
+      <div class="exam-main">
+        <div class="exam-header">
+          <div class="exam-info">
+            <span><strong>考试名称:</strong> ${escapeHtml(exam.title)}</span>
+            <span><strong>时长:</strong> ${exam.duration}分钟</span>
+            <span><strong>总分:</strong> ${exam.total_score}分</span>
+            <span><strong>题目数:</strong> ${exam.questions.length}道</span>
+          </div>
+          <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+        </div>
+
+        <div class="student-form">
+          <div class="form-group">
+            <label>姓名</label>
+            <input type="text" id="studentName" placeholder="选填">
+          </div>
+          <div class="form-group">
+            <label>学号</label>
+            <input type="text" id="studentId" placeholder="选填">
+          </div>
+        </div>
+
+        <form id="examForm" onsubmit="submitExam(event)">
+          ${exam.questions.map((q, i) => renderQuestion(q, i)).join('')}
+
+          <div class="submit-exam">
+            <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+              提交试卷
+            </button>
+          </div>
+        </form>
       </div>
-      <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+      
+      <div class="question-navigator" id="questionNavigator">
+        <div class="navigator-header">
+          <span>答题卡</span>
+          <span class="navigator-stats" id="navigatorStats">已答: 0 / ${exam.questions.length}</span>
+        </div>
+        <div class="navigator-grid" id="navigatorGrid">
+          ${exam.questions.map((q, i) => `
+            <div class="nav-item" data-question-id="${q.id}" data-index="${i + 1}" onclick="scrollToQuestion(${q.id})">
+              ${i + 1}
+            </div>
+          `).join('')}
+        </div>
+        <div class="navigator-legend">
+          <span class="legend-item"><span class="legend-dot answered"></span> 已答</span>
+          <span class="legend-item"><span class="legend-dot"></span> 未答</span>
+        </div>
+      </div>
     </div>
-
-    <div class="student-form">
-      <div class="form-group">
-        <label>姓名</label>
-        <input type="text" id="studentName" placeholder="选填">
-      </div>
-      <div class="form-group">
-        <label>学号</label>
-        <input type="text" id="studentId" placeholder="选填">
-      </div>
-    </div>
-
-    <form id="examForm" onsubmit="submitExam(event)">
-      ${exam.questions.map((q, i) => renderQuestion(q, i)).join('')}
-
-      <div class="submit-exam">
-        <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
-          提交试卷
-        </button>
-      </div>
-    </form>
   `;
 
   content.innerHTML = html;
+  initOptionHandlers();
 }
 
 function renderQuestion(q, index) {
@@ -671,47 +694,46 @@ function renderQuestion(q, index) {
 
   let optionsHtml = '';
 
-  if (q.type === 'single') {
+  if (q.type === 'single' || q.type === 'multiple') {
     optionsHtml = `
-      <div class="question-options">
+      <div class="question-options" data-type="${q.type}" data-question-id="${q.id}">
         ${formatOptionsToLabels(q.options).map((opt, i) => `
-          <label>
-            <input type="radio" name="q_${q.id}" value="${opt.key}" required>
-            ${opt.key}. ${escapeHtml(opt.value)}
-          </label>
-        `).join('')}
-      </div>
-    `;
-  } else if (q.type === 'multiple') {
-    optionsHtml = `
-      <div class="question-options">
-        ${formatOptionsToLabels(q.options).map((opt, i) => `
-          <label>
-            <input type="checkbox" name="q_${q.id}" value="${opt.key}">
-            ${opt.key}. ${escapeHtml(opt.value)}
+          <label class="option-label" data-value="${opt.key}">
+            <span class="option-checkbox"></span>
+            <input type="checkbox" name="q_${q.id}" value="${opt.key}" style="display:none;">
+            <span class="option-text">${opt.key}. ${escapeHtml(opt.value)}</span>
           </label>
         `).join('')}
       </div>
     `;
   } else if (q.type === 'truefalse') {
     optionsHtml = `
-      <div class="question-options">
-        <label><input type="radio" name="q_${q.id}" value="true"> 正确</label>
-        <label><input type="radio" name="q_${q.id}" value="false"> 错误</label>
+      <div class="question-options" data-type="truefalse" data-question-id="${q.id}">
+        <label class="option-label" data-value="true">
+          <span class="option-checkbox"></span>
+          <input type="checkbox" name="q_${q.id}" value="true" style="display:none;">
+          <span class="option-text">正确</span>
+        </label>
+        <label class="option-label" data-value="false">
+          <span class="option-checkbox"></span>
+          <input type="checkbox" name="q_${q.id}" value="false" style="display:none;">
+          <span class="option-text">错误</span>
+        </label>
       </div>
     `;
   } else if (q.type === 'fill') {
     optionsHtml = `
       <div class="question-options">
-        <input type="text" name="q_${q.id}" placeholder="请输入答案">
+        <input type="text" name="q_${q.id}" placeholder="请输入答案" class="fill-input">
       </div>
     `;
   }
 
   return `
-    <div class="question-card">
+    <div class="question-card" id="question-${q.id}" data-question-index="${index + 1}">
       <div class="question-title">
-        ${index + 1}. ${escapeHtml(q.question)}
+        <span class="question-number">${index + 1}.</span>
+        ${escapeHtml(q.question)}
         <span class="question-score">(${q.score}分)</span>
       </div>
       ${optionsHtml}
@@ -731,6 +753,81 @@ function formatOptionsToLabels(options) {
     return [];
   } catch {
     return [];
+  }
+}
+
+function initOptionHandlers() {
+  document.querySelectorAll('.option-label').forEach(label => {
+    label.addEventListener('click', function(e) {
+      const container = this.closest('.question-options');
+      const type = container.dataset.type;
+      const checkbox = this.querySelector('input[type="checkbox"]');
+      const questionId = container.dataset.questionId;
+      
+      if (type === 'single' || type === 'truefalse') {
+        container.querySelectorAll('.option-label').forEach(l => {
+          l.classList.remove('selected');
+          l.querySelector('input[type="checkbox"]').checked = false;
+        });
+        this.classList.add('selected');
+        checkbox.checked = true;
+      } else {
+        this.classList.toggle('selected');
+        checkbox.checked = !checkbox.checked;
+      }
+      
+      updateNavigatorStatus(questionId);
+      updateAnsweredCount();
+    });
+  });
+  
+  document.querySelectorAll('.fill-input').forEach(input => {
+    input.addEventListener('input', function() {
+      const card = this.closest('.question-card');
+      const questionId = card.id.replace('question-', '');
+      updateNavigatorStatus(questionId);
+      updateAnsweredCount();
+    });
+  });
+}
+
+function updateNavigatorStatus(questionId) {
+  const card = document.getElementById(`question-${questionId}`);
+  const navItem = document.querySelector(`.nav-item[data-question-id="${questionId}"]`);
+  
+  if (!card || !navItem) return;
+  
+  const container = card.querySelector('.question-options');
+  let isAnswered = false;
+  
+  if (container) {
+    const checkedInputs = container.querySelectorAll('input[type="checkbox"]:checked');
+    isAnswered = checkedInputs.length > 0;
+  } else {
+    const fillInput = card.querySelector('.fill-input');
+    isAnswered = fillInput && fillInput.value.trim() !== '';
+  }
+  
+  navItem.classList.toggle('answered', isAnswered);
+}
+
+function updateAnsweredCount() {
+  const total = document.querySelectorAll('.nav-item').length;
+  const answered = document.querySelectorAll('.nav-item.answered').length;
+  const stats = document.getElementById('navigatorStats');
+  if (stats) {
+    stats.textContent = `已答: ${answered} / ${total}`;
+  }
+}
+
+function scrollToQuestion(questionId) {
+  const card = document.getElementById(`question-${questionId}`);
+  if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.style.boxShadow = '0 0 0 3px #3498db';
+    setTimeout(() => {
+      card.style.boxShadow = '';
+    }, 1500);
   }
 }
 
@@ -1116,39 +1213,62 @@ function renderPractice(questions, level, config) {
   const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
 
   let html = `
-    <div class="exam-header">
-      <div class="exam-info">
-        <span style="background: ${levelColors[level]}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold;">${level}级</span>
-        <span><strong>练习名称:</strong> ${config.name}</span>
-        <span><strong>时长:</strong> ${config.duration}分钟</span>
-        <span><strong>题目数:</strong> ${questions.length}道</span>
+    <div class="exam-layout">
+      <div class="exam-main">
+        <div class="exam-header">
+          <div class="exam-info">
+            <span style="background: ${levelColors[level]}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold;">${level}级</span>
+            <span><strong>练习名称:</strong> ${config.name}</span>
+            <span><strong>时长:</strong> ${config.duration}分钟</span>
+            <span><strong>题目数:</strong> ${questions.length}道</span>
+          </div>
+          <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+        </div>
+
+        <div class="student-form">
+          <div class="form-group">
+            <label>姓名</label>
+            <input type="text" id="studentName" placeholder="选填">
+          </div>
+          <div class="form-group">
+            <label>学号</label>
+            <input type="text" id="studentId" placeholder="选填">
+          </div>
+        </div>
+
+        <form id="practiceForm" onsubmit="submitPractice(event, '${level}')">
+          ${questions.map((q, i) => renderQuestion(q, i)).join('')}
+
+          <div class="submit-exam">
+            <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+              提交练习
+            </button>
+          </div>
+        </form>
       </div>
-      <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+      
+      <div class="question-navigator" id="questionNavigator">
+        <div class="navigator-header">
+          <span>答题卡</span>
+          <span class="navigator-stats" id="navigatorStats">已答: 0 / ${questions.length}</span>
+        </div>
+        <div class="navigator-grid" id="navigatorGrid">
+          ${questions.map((q, i) => `
+            <div class="nav-item" data-question-id="${q.id}" data-index="${i + 1}" onclick="scrollToQuestion(${q.id})">
+              ${i + 1}
+            </div>
+          `).join('')}
+        </div>
+        <div class="navigator-legend">
+          <span class="legend-item"><span class="legend-dot answered"></span> 已答</span>
+          <span class="legend-item"><span class="legend-dot"></span> 未答</span>
+        </div>
+      </div>
     </div>
-
-    <div class="student-form">
-      <div class="form-group">
-        <label>姓名</label>
-        <input type="text" id="studentName" placeholder="选填">
-      </div>
-      <div class="form-group">
-        <label>学号</label>
-        <input type="text" id="studentId" placeholder="选填">
-      </div>
-    </div>
-
-    <form id="practiceForm" onsubmit="submitPractice(event, '${level}')">
-      ${questions.map((q, i) => renderQuestion(q, i)).join('')}
-
-      <div class="submit-exam">
-        <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
-          提交练习
-        </button>
-      </div>
-    </form>
   `;
 
   content.innerHTML = html;
+  initOptionHandlers();
 }
 
 async function submitPractice(e, level) {
@@ -1165,10 +1285,9 @@ async function submitPractice(e, level) {
     if (input.type === 'checkbox') {
       if (!answers[qId]) answers[qId] = [];
       if (input.checked) answers[qId].push(input.value);
-    } else if (input.type === 'radio') {
-      if (input.checked) answers[qId] = input.value;
     } else {
-      answers[qId] = input.value;
+      if (!answers[qId]) answers[qId] = '';
+      if (input.value.trim()) answers[qId] = input.value;
     }
   });
 

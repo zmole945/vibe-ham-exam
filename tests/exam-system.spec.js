@@ -53,17 +53,12 @@ test.describe('考试系统自动化测试', () => {
     
     const questionCards = await page.locator('.question-card').all();
     for (const card of questionCards) {
-      const radios = await card.locator('input[type="radio"]').all();
-      if (radios.length > 0) {
-        await radios[0].click();
+      const optionLabels = await card.locator('.option-label').all();
+      if (optionLabels.length > 0) {
+        await optionLabels[0].click();
         continue;
       }
-      const checkboxes = await card.locator('input[type="checkbox"]').all();
-      if (checkboxes.length > 0) {
-        await checkboxes[0].click();
-        continue;
-      }
-      const textInput = await card.locator('input[type="text"]').all();
+      const textInput = await card.locator('.fill-input').all();
       if (textInput.length > 0) {
         await textInput[0].fill('测试答案');
       }
@@ -123,14 +118,9 @@ test.describe('考试系统自动化测试', () => {
     
     const questionCards = await page.locator('.question-card').all();
     for (const card of questionCards) {
-      const radios = await card.locator('input[type="radio"]').all();
-      if (radios.length > 0) {
-        await radios[0].click();
-        continue;
-      }
-      const checkboxes = await card.locator('input[type="checkbox"]').all();
-      if (checkboxes.length > 0) {
-        await checkboxes[0].click();
+      const optionLabels = await card.locator('.option-label').all();
+      if (optionLabels.length > 0) {
+        await optionLabels[0].click();
       }
     }
     
