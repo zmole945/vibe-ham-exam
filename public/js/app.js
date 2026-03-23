@@ -103,6 +103,7 @@ function navigateTo(page, save = true) {
     case 'questions': loadQuestions(); break;
     case 'exams': loadExams(); break;
     case 'results': loadResults(); break;
+    case 'practice': resetPracticePage(); break;
   }
 }
 
@@ -1056,6 +1057,239 @@ window.onclick = function(e) {
     closeModal();
   }
 };
+
+const practiceConfig = {
+  A: { count: 40, duration: 40, name: 'A级练习' },
+  B: { count: 60, duration: 60, name: 'B级练习' },
+  C: { count: 90, duration: 90, name: 'C级练习' }
+};
+
+let currentPracticeLevel = null;
+
+function resetPracticePage() {
+  document.querySelector('.practice-selector').style.display = 'block';
+  document.getElementById('practiceContent').style.display = 'none';
+  if (examTimer) {
+    clearInterval(examTimer);
+    examTimer = null;
+  }
+}
+
+async function startPractice(level) {
+  const config = practiceConfig[level];
+  if (!config) return;
+
+  currentPracticeLevel = level;
+  
+  document.querySelector('.practice-selector').style.display = 'none';
+  const content = document.getElementById('practiceContent');
+  content.style.display = 'block';
+  content.innerHTML = '<div class="loading" style="text-align:center;padding:40px;"><div style="font-size:20px;">正在随机抽取题目...</div></div>';
+
+  try {
+    const res = await fetch(`/api/practice/${level}?count=${config.count}`);
+    if (!res.ok) throw new Error('获取题目失败');
+    
+    const data = await res.json();
+    
+    if (data.questions.length === 0) {
+      content.innerHTML = `<p class="export-hint">该级别题库中暂无题目，请先导入题目</p>
+        <button class="btn btn-primary" onclick="resetPracticePage()">返回选择</button>`;
+      return;
+    }
+
+    currentExamId = null;
+    timeLeft = config.duration * 60;
+
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    
+    renderPractice(data.questions, level, config);
+    startTimer();
+  } catch (err) {
+    content.innerHTML = `<p class="export-hint">加载失败: ${err.message}</p>
+      <button class="btn btn-primary" onclick="resetPracticePage()">重试</button>`;
+  }
+}
+
+function renderPractice(questions, level, config) {
+  const content = document.getElementById('practiceContent');
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+
+  let html = `
+    <div class="exam-header">
+      <div class="exam-info">
+        <span style="background: ${levelColors[level]}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold;">${level}级</span>
+        <span><strong>练习名称:</strong> ${config.name}</span>
+        <span><strong>时长:</strong> ${config.duration}分钟</span>
+        <span><strong>题目数:</strong> ${questions.length}道</span>
+      </div>
+      <div class="timer" id="timer">${formatTime(timeLeft)}</div>
+    </div>
+
+    <div class="student-form">
+      <div class="form-group">
+        <label>姓名</label>
+        <input type="text" id="studentName" placeholder="选填">
+      </div>
+      <div class="form-group">
+        <label>学号</label>
+        <input type="text" id="studentId" placeholder="选填">
+      </div>
+    </div>
+
+    <form id="practiceForm" onsubmit="submitPractice(event, '${level}')">
+      ${questions.map((q, i) => renderQuestion(q, i)).join('')}
+
+      <div class="submit-exam">
+        <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+          提交练习
+        </button>
+      </div>
+    </form>
+  `;
+
+  content.innerHTML = html;
+}
+
+async function submitPractice(e, level) {
+  e.preventDefault();
+
+  const form = e.target;
+  const answers = {};
+  const questionIds = [];
+
+  form.querySelectorAll('input[name^="q_"]').forEach(input => {
+    const qId = input.name.replace('q_', '');
+    if (!questionIds.includes(qId)) questionIds.push(qId);
+    
+    if (input.type === 'checkbox') {
+      if (!answers[qId]) answers[qId] = [];
+      if (input.checked) answers[qId].push(input.value);
+    } else if (input.type === 'radio') {
+      if (input.checked) answers[qId] = input.value;
+    } else {
+      answers[qId] = input.value;
+    }
+  });
+
+  const studentName = document.getElementById('studentName').value.trim();
+  const studentId = document.getElementById('studentId').value.trim();
+
+  const data = {
+    level,
+    question_ids: questionIds,
+    student_name: studentName || '匿名考生',
+    student_id: studentId || null,
+    answers
+  };
+
+  try {
+    const res = await fetch('/api/practice/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+
+    if (examTimer) clearInterval(examTimer);
+
+    showPracticeResult(result, level);
+  } catch (err) {
+    alert('提交失败: ' + err.message);
+  }
+}
+
+function showPracticeResult(result, level) {
+  const content = document.getElementById('practiceContent');
+  const percentage = result.percentage;
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  let grade = '';
+  let gradeColor = '';
+
+  if (percentage >= 90) { grade = '优秀'; gradeColor = '#27ae60'; }
+  else if (percentage >= 80) { grade = '良好'; gradeColor = '#2ecc71'; }
+  else if (percentage >= 70) { grade = '中等'; gradeColor = '#f39c12'; }
+  else if (percentage >= 60) { grade = '及格'; gradeColor = '#e67e22'; }
+  else { grade = '不及格'; gradeColor = '#e74c3c'; }
+
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
+  const totalCount = result.questionResults ? result.questionResults.length : 0;
+
+  let html = `
+    <div class="result-summary" style="background: linear-gradient(135deg, ${gradeColor}, ${gradeColor}dd); color: #fff; padding: 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+      <h2 style="margin: 0 0 15px 0;">练习完成!</h2>
+      <div style="font-size: 48px; font-weight: bold;">${result.score} / ${result.total_score}</div>
+      <div style="font-size: 24px; margin-top: 10px;">${percentage}% - ${grade}</div>
+      <div style="margin-top: 15px; font-size: 16px; opacity: 0.9;">
+        答对 ${correctCount} / ${totalCount} 题
+      </div>
+      <div style="margin-top: 10px; font-size: 14px; opacity: 0.8;">
+        <span style="background: ${levelColors[level]}; padding: 2px 10px; border-radius: 4px;">${level}级练习</span>
+      </div>
+    </div>
+
+    <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+      <button id="toggleDetails" class="btn btn-secondary" onclick="toggleResultDetails()">
+        <span id="toggleIcon">▼</span> <span id="toggleText">展开详细答案</span>
+      </button>
+      <button class="btn btn-primary" onclick="location.reload()">
+        返回首页
+      </button>
+    </div>
+
+    <div id="resultDetails" class="result-details" style="display: none;">
+  `;
+
+  if (result.questionResults) {
+    result.questionResults.forEach(q => {
+      const statusColor = q.isCorrect ? '#27ae60' : '#e74c3c';
+      const statusText = q.isCorrect ? '✓ 正确' : '✗ 错误';
+      const earnedScore = q.isCorrect ? q.score : 0;
+      
+      let optionsHtml = '';
+      if (q.options && (q.type === 'single' || q.type === 'multiple')) {
+        optionsHtml = `<div class="q-options"><ul>`;
+        for (const [key, val] of Object.entries(q.options)) {
+          const isUserAns = q.userAnswer && q.userAnswer.toUpperCase().includes(key);
+          const isCorrectAns = q.correctAnswer && q.correctAnswer.toUpperCase().includes(key);
+          let style = '';
+          if (isCorrectAns) style = 'background: #d4edda; border-color: #27ae60; font-weight: bold;';
+          else if (isUserAns && !isCorrectAns) style = 'background: #f8d7da; border-color: #e74c3c;';
+          optionsHtml += `<li style="padding: 8px; border-radius: 5px; margin: 5px 0; ${style}">${key}. ${escapeHtml(val)}</li>`;
+        }
+        optionsHtml += `</ul></div>`;
+      }
+
+      html += `
+        <div class="result-item" style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span style="font-weight: bold; color: #2c3e50;">第${q.index}题 <span style="font-size: 12px; color: #7f8c8d;">(${typeMap[q.type] || q.type})</span></span>
+            <span style="color: ${statusColor}; font-weight: bold;">${statusText} (${earnedScore}/${q.score}分)</span>
+          </div>
+          <div style="color: #333; margin-bottom: 10px;">${escapeHtml(q.question)}</div>
+          ${optionsHtml}
+          <div style="display: flex; gap: 20px; margin-top: 10px; font-size: 14px;">
+            <span style="color: ${q.isCorrect ? '#27ae60' : '#e74c3c'};">
+              <strong>你的答案:</strong> ${escapeHtml(q.userAnswer)}
+            </span>
+            ${!q.isCorrect ? `
+            <span style="color: #27ae60;">
+              <strong>正确答案:</strong> ${escapeHtml(q.correctAnswer)}
+            </span>` : ''}
+          </div>
+        </div>
+      `;
+    });
+  }
+
+  html += `
+    </div>
+  `;
+
+  content.innerHTML = html;
+}
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';

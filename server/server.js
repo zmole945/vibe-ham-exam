@@ -671,6 +671,129 @@ app.get('/api/stats', (req, res) => {
   });
 });
 
+app.get('/api/practice/:level', (req, res) => {
+  const level = req.params.level.toUpperCase();
+  const count = parseInt(req.query.count) || 40;
+  
+  const validLevels = ['A', 'B', 'C'];
+  if (!validLevels.includes(level)) {
+    return res.status(400).json({ error: '无效的级别' });
+  }
+  
+  const result = db.exec(`SELECT * FROM questions WHERE level = ? ORDER BY RANDOM() LIMIT ?`, [level, count]);
+  const questions = resultToObjects(result);
+  
+  questions.forEach(q => {
+    if (q.options) {
+      try {
+        q.options = JSON.parse(q.options);
+      } catch (e) {
+        const opts = {};
+        const lines = q.options.split('\n');
+        lines.forEach(line => {
+          const match = line.match(/^([A-D])\.\s*(.+)$/);
+          if (match) opts[match[1]] = match[2].trim();
+        });
+        q.options = Object.keys(opts).length > 0 ? opts : null;
+      }
+    } else {
+      q.options = null;
+    }
+  });
+  
+  res.json({ questions, level, count: questions.length });
+});
+
+app.post('/api/practice/submit', (req, res) => {
+  const { level, question_ids, student_name, student_id, answers } = req.body;
+  
+  const practiceNames = { A: 'A级练习', B: 'B级练习', C: 'C级练习' };
+  const practiceTitle = practiceNames[level] || `${level}级练习`;
+  
+  const placeholders = question_ids.map(() => '?').join(',');
+  const qResult = db.exec(`SELECT * FROM questions WHERE id IN (${placeholders})`, question_ids);
+  const questions = resultToObjects(qResult);
+  
+  const questionMap = {};
+  questions.forEach(q => {
+    questionMap[q.id] = q;
+  });
+  
+  const orderedQuestions = question_ids.map(id => questionMap[id]).filter(q => q);
+  
+  let score = 0, totalScore = 0;
+  const questionResults = [];
+  
+  orderedQuestions.forEach((q, index) => {
+    totalScore += q.score;
+    const userAnswer = answers[q.id];
+    let isCorrect = false, userAnswerDisplay = '', correctAnswerDisplay = '';
+    
+    if (q.type === 'single' || q.type === 'multiple') {
+      correctAnswerDisplay = String(q.answer).toUpperCase();
+      if (q.type === 'multiple') {
+        let uaArray = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).sort() : String(userAnswer).toUpperCase().split('').sort();
+        let qaArray = String(q.answer).toUpperCase().split('');
+        isCorrect = uaArray.length === qaArray.length && uaArray.every((v, i) => v === qaArray[i]);
+        userAnswerDisplay = Array.isArray(userAnswer) ? userAnswer.map(a => String(a).toUpperCase()).join('') : String(userAnswer).toUpperCase();
+      } else {
+        isCorrect = String(userAnswer).toUpperCase().trim() === String(q.answer).toUpperCase().trim();
+        userAnswerDisplay = String(userAnswer).toUpperCase();
+      }
+    } else if (q.type === 'truefalse') {
+      correctAnswerDisplay = q.answer.toLowerCase() === 'true' ? '正确' : '错误';
+      const ua = String(userAnswer).toLowerCase();
+      isCorrect = (ua === q.answer.toLowerCase()) || (q.answer.toLowerCase() === 'true' && (ua === '1' || ua === 'true')) || (q.answer.toLowerCase() === 'false' && (ua === '0' || ua === 'false'));
+      userAnswerDisplay = (ua === 'true' || ua === '1') ? '正确' : '错误';
+    } else if (q.type === 'fill') {
+      correctAnswerDisplay = q.answer;
+      isCorrect = String(userAnswer).trim().toLowerCase() === String(q.answer).trim().toLowerCase();
+      userAnswerDisplay = String(userAnswer);
+    }
+    
+    if (userAnswer === undefined || userAnswer === null || userAnswer === '') userAnswerDisplay = '未作答';
+    
+    if (isCorrect) score += q.score;
+    
+    questionResults.push({
+      index: index + 1,
+      questionId: q.id,
+      question: q.question,
+      type: q.type,
+      options: q.options ? (typeof q.options === 'string' ? JSON.parse(q.options) : q.options) : null,
+      userAnswer: userAnswerDisplay,
+      correctAnswer: correctAnswerDisplay,
+      isCorrect,
+      score: q.score,
+      earnedScore: isCorrect ? q.score : 0
+    });
+  });
+  
+  const examId = generateId('exams');
+  db.run('INSERT INTO exams (id, title, duration, total_score) VALUES (?, ?, ?, ?)',
+    [examId, practiceTitle, 0, totalScore]);
+  
+  orderedQuestions.forEach(q => {
+    db.run('INSERT INTO exam_questions (exam_id, question_id) VALUES (?, ?)', [examId, q.id]);
+  });
+  
+  const resultId = generateId('results');
+  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, answers) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [resultId, examId, student_name, student_id, score, totalScore, JSON.stringify(answers)]);
+  
+  saveDb();
+  
+  res.json({
+    id: resultId,
+    exam_id: examId,
+    score,
+    total_score: totalScore,
+    percentage: totalScore > 0 ? Math.round(score / totalScore * 100) : 0,
+    questionResults,
+    message: '提交成功'
+  });
+});
+
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/html/index.html'));
 });

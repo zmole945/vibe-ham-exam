@@ -14,7 +14,7 @@
         <button class="active" data-page="dashboard">首页</button>
         <button data-page="questions">题库管理</button>
         <button data-page="exams">考试管理</button>
-        <button data-page="exam">参加考试</button>
+        <button data-page="practice">随机练习</button>
         <button data-page="results">成绩查询</button>
       </nav>
     </header>
@@ -102,6 +102,37 @@
       <section id="page-exam" class="page">
         <h2 id="examTitle">参加考试</h2>
         <div id="examContent"></div>
+      </section>
+
+      <section id="page-practice" class="page">
+        <h2>随机练习</h2>
+        <div class="practice-selector">
+          <p style="font-size: 16px; color: #666; margin-bottom: 20px;">选择练习级别，系统将随机抽取题目进行练习</p>
+          <div class="level-cards">
+            <div class="level-card" onclick="startPractice('A')">
+              <div class="level-icon" style="background: linear-gradient(135deg, #e74c3c, #c0392b);">A</div>
+              <h3>A级练习</h3>
+              <p class="level-info">题目数量: <strong>40题</strong></p>
+              <p class="level-info">练习时间: <strong>40分钟</strong></p>
+              <button class="btn btn-primary" style="margin-top: 15px;">开始练习</button>
+            </div>
+            <div class="level-card" onclick="startPractice('B')">
+              <div class="level-icon" style="background: linear-gradient(135deg, #f39c12, #d68910);">B</div>
+              <h3>B级练习</h3>
+              <p class="level-info">题目数量: <strong>60题</strong></p>
+              <p class="level-info">练习时间: <strong>60分钟</strong></p>
+              <button class="btn btn-primary" style="margin-top: 15px;">开始练习</button>
+            </div>
+            <div class="level-card" onclick="startPractice('C')">
+              <div class="level-icon" style="background: linear-gradient(135deg, #3498db, #2980b9);">C</div>
+              <h3>C级练习</h3>
+              <p class="level-info">题目数量: <strong>90题</strong></p>
+              <p class="level-info">练习时间: <strong>90分钟</strong></p>
+              <button class="btn btn-primary" style="margin-top: 15px;">开始练习</button>
+            </div>
+          </div>
+        </div>
+        <div id="practiceContent" style="display: none;"></div>
       </section>
 
       <section id="page-results" class="page">
