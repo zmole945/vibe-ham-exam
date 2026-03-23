@@ -141,6 +141,7 @@ app.get('/api/questions', (req, res) => {
 app.delete('/api/questions/clear', (req, res) => {
   try {
     db.run('DELETE FROM questions');
+    db.run('DELETE FROM exam_questions');
     saveDb();
     res.json({ message: '题库已清空' });
   } catch (err) {
@@ -148,18 +149,11 @@ app.delete('/api/questions/clear', (req, res) => {
   }
 });
 
-app.post('/api/questions', (req, res) => {
-  const { type, question, options, answer, score, level } = req.body;
-  const id = generateId('questions');
-  const optionsStr = typeof options === 'string' ? options : JSON.stringify(options);
-  db.run('INSERT INTO questions (id, type, question, options, answer, score, level) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [id, type, question, optionsStr, answer, score || 5, level || 'C']);
-  saveDb();
-  res.json({ id, message: '题目添加成功' });
-});
-
 app.delete('/api/questions/:id', (req, res) => {
   const id = parseInt(req.params.id);
+  if (isNaN(id)) {
+    return res.status(400).json({ error: '无效的题目ID' });
+  }
   db.run('DELETE FROM questions WHERE id = ?', [id]);
   db.run('DELETE FROM exam_questions WHERE question_id = ?', [id]);
   saveDb();
@@ -169,6 +163,11 @@ app.delete('/api/questions/:id', (req, res) => {
 app.post('/api/questions/import', upload.single('file'), async (req, res) => {
   try {
     const ext = path.extname(req.file.originalname).toLowerCase();
+    const filename = req.file.originalname;
+    let fileLevel = 'C';
+    if (filename.includes('A类') || filename.includes('A级')) fileLevel = 'A';
+    else if (filename.includes('B类') || filename.includes('B级')) fileLevel = 'B';
+    else if (filename.includes('C类') || filename.includes('C级')) fileLevel = 'C';
     let count = 0;
 
     if (ext === '.pdf') {
@@ -180,8 +179,9 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
       questions.forEach(q => {
         const id = generateId('questions');
         const optionsStr = q.options ? JSON.stringify(q.options) : null;
+        const level = q.level || fileLevel;
         db.run('INSERT INTO questions (id, question_no, type, question, options, answer, score, level, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [id, q.question_no, q.type, q.question, optionsStr, q.answer, q.score, q.level || 'C', q.sort_order]);
+          [id, q.question_no, q.type, q.question, optionsStr, q.answer, q.score, level, q.sort_order]);
         count++;
       });
     } else if (ext === '.xlsx' || ext === '.xls') {
