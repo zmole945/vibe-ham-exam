@@ -654,15 +654,17 @@ function renderExam(exam) {
           </div>
         </div>
 
-        <form id="examForm" onsubmit="submitExam(event)">
-          ${exam.questions.map((q, i) => renderQuestion(q, i)).join('')}
+        <div class="questions-scroll">
+          <form id="examForm" onsubmit="submitExam(event)">
+            ${exam.questions.map((q, i) => renderQuestion(q, i)).join('')}
 
-          <div class="submit-exam">
-            <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
-              提交试卷
-            </button>
-          </div>
-        </form>
+            <div class="submit-exam">
+              <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+                提交试卷
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
       
       <div class="question-navigator" id="questionNavigator">
@@ -822,8 +824,17 @@ function updateAnsweredCount() {
 
 function scrollToQuestion(questionId) {
   const card = document.getElementById(`question-${questionId}`);
-  if (card) {
-    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const scrollContainer = document.querySelector('.questions-scroll');
+  if (card && scrollContainer) {
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const scrollTop = scrollContainer.scrollTop + cardRect.top - containerRect.top - 50;
+    
+    scrollContainer.scrollTo({
+      top: scrollTop,
+      behavior: 'smooth'
+    });
+    
     card.style.boxShadow = '0 0 0 3px #3498db';
     setTimeout(() => {
       card.style.boxShadow = '';
@@ -1236,15 +1247,17 @@ function renderPractice(questions, level, config) {
           </div>
         </div>
 
-        <form id="practiceForm" onsubmit="submitPractice(event, '${level}')">
-          ${questions.map((q, i) => renderQuestion(q, i)).join('')}
+        <div class="questions-scroll">
+          <form id="practiceForm" onsubmit="submitPractice(event, '${level}')">
+            ${questions.map((q, i) => renderQuestion(q, i)).join('')}
 
-          <div class="submit-exam">
-            <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
-              提交练习
-            </button>
-          </div>
-        </form>
+            <div class="submit-exam">
+              <button type="submit" class="btn btn-primary" style="padding: 15px 40px; font-size: 18px;">
+                提交练习
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
       
       <div class="question-navigator" id="questionNavigator">
