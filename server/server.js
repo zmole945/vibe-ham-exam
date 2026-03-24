@@ -76,10 +76,13 @@ async function initDatabase() {
       student_id TEXT,
       score INTEGER,
       total_score INTEGER,
+      duration INTEGER,
       answers TEXT,
       submitted_at TEXT DEFAULT (datetime('now'))
     )
   `);
+
+  try { db.run("ALTER TABLE results ADD COLUMN duration INTEGER"); } catch (e) {}
 
   saveDb();
 }
@@ -473,7 +476,7 @@ app.get('/api/exams/:id', (req, res) => {
 });
 
 app.post('/api/submit', (req, res) => {
-  const { exam_id, student_name, student_id, answers } = req.body;
+  const { exam_id, student_name, student_id, answers, duration } = req.body;
   const examId = parseInt(exam_id);
 
   const examResult = db.exec('SELECT * FROM exams WHERE id = ?', [examId]);
@@ -536,14 +539,15 @@ app.post('/api/submit', (req, res) => {
   });
 
   const resultId = generateId('results');
-  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, answers) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [resultId, examId, student_name, student_id, score, totalScore, JSON.stringify(answers)]);
+  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, duration, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [resultId, examId, student_name, student_id, score, totalScore, duration || null, JSON.stringify(answers)]);
   saveDb();
 
   res.json({
     id: resultId,
     score,
     total_score: totalScore,
+    duration: duration || null,
     percentage: totalScore > 0 ? Math.round(score / totalScore * 100) : 0,
     questionResults,
     message: '提交成功'
@@ -705,7 +709,7 @@ app.get('/api/practice/:level', (req, res) => {
 });
 
 app.post('/api/practice/submit', (req, res) => {
-  const { level, question_ids, student_name, student_id, answers } = req.body;
+  const { level, question_ids, student_name, student_id, answers, duration } = req.body;
   
   const practiceNames = { A: 'A级练习', B: 'B级练习', C: 'C级练习' };
   const practiceTitle = practiceNames[level] || `${level}级练习`;
@@ -778,8 +782,8 @@ app.post('/api/practice/submit', (req, res) => {
   });
   
   const resultId = generateId('results');
-  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, answers) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [resultId, examId, student_name, student_id, score, totalScore, JSON.stringify(answers)]);
+  db.run('INSERT INTO results (id, exam_id, student_name, student_id, score, total_score, duration, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [resultId, examId, student_name, student_id, score, totalScore, duration || null, JSON.stringify(answers)]);
   
   saveDb();
   
@@ -788,6 +792,7 @@ app.post('/api/practice/submit', (req, res) => {
     exam_id: examId,
     score,
     total_score: totalScore,
+    duration: duration || null,
     percentage: totalScore > 0 ? Math.round(score / totalScore * 100) : 0,
     questionResults,
     message: '提交成功'

@@ -1,6 +1,7 @@
 let currentExamId = null;
 let examTimer = null;
 let timeLeft = 0;
+let initialTime = 0;
 let currentPage = 'dashboard';
 
 const questionCache = {
@@ -614,6 +615,7 @@ async function startExam(examId) {
     const exam = await res.json();
     currentExamId = examId;
     timeLeft = exam.duration * 60;
+    initialTime = exam.duration * 60;
 
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -881,11 +883,13 @@ async function submitExam(e) {
 
   const studentName = document.getElementById('studentName').value.trim();
   const studentId = document.getElementById('studentId').value.trim();
+  const duration = initialTime - timeLeft;
 
   const data = {
     exam_id: currentExamId,
     student_name: studentName || '匿名考生',
     student_id: studentId || null,
+    duration,
     answers
   };
 
@@ -1040,7 +1044,7 @@ async function loadResults() {
     const tbody = document.getElementById('resultsList');
 
     if (results.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">暂无成绩记录</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">暂无成绩记录</td></tr>';
       return;
     }
 
@@ -1051,6 +1055,7 @@ async function loadResults() {
         <td>${escapeHtml(r.student_id || '-')}</td>
         <td><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
         <td>${r.total_score}</td>
+        <td>${formatDuration(r.duration)}</td>
         <td>${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
         <td>
           <button class="btn btn-secondary" onclick="viewResultDetail(${r.id})">查看</button>
@@ -1061,6 +1066,15 @@ async function loadResults() {
   } catch (err) {
     console.error('加载成绩失败:', err);
   }
+}
+
+function formatDuration(seconds) {
+  if (!seconds && seconds !== 0) return '-';
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m === 0) return `${s}秒`;
+  if (s === 0) return `${m}分钟`;
+  return `${m}分${s}秒`;
 }
 
 async function viewResultDetail(resultId) {
@@ -1254,6 +1268,7 @@ async function startPractice(level) {
 
     currentExamId = null;
     timeLeft = config.duration * 60;
+    initialTime = config.duration * 60;
 
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
     
@@ -1352,12 +1367,14 @@ async function submitPractice(e, level) {
 
   const studentName = document.getElementById('studentName').value.trim();
   const studentId = document.getElementById('studentId').value.trim();
+  const duration = initialTime - timeLeft;
 
   const data = {
     level,
     question_ids: questionIds,
     student_name: studentName || '匿名考生',
     student_id: studentId || null,
+    duration,
     answers
   };
 
