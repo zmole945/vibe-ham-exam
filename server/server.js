@@ -556,7 +556,7 @@ app.post('/api/submit', (req, res) => {
 
 app.get('/api/results', (req, res) => {
   const result = db.exec(`
-    SELECT r.*, e.title as exam_title 
+    SELECT r.*, e.title as exam_title, e.duration as exam_duration 
     FROM results r 
     JOIN exams e ON r.exam_id = e.id 
     ORDER BY r.submitted_at DESC
