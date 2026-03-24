@@ -36,7 +36,8 @@ async function initDatabase() {
       answer TEXT NOT NULL,
       score INTEGER DEFAULT 5,
       level TEXT DEFAULT 'C',
-      sort_order INTEGER DEFAULT 0
+      sort_order INTEGER DEFAULT 0,
+      is_favorite INTEGER DEFAULT 0
     )
   `);
   
@@ -48,6 +49,9 @@ async function initDatabase() {
   } catch (e) {}
   try {
     db.run("ALTER TABLE questions ADD COLUMN level TEXT DEFAULT 'C'");
+  } catch (e) {}
+  try {
+    db.run("ALTER TABLE questions ADD COLUMN is_favorite INTEGER DEFAULT 0");
   } catch (e) {}
 
   db.run(`
@@ -161,6 +165,59 @@ app.delete('/api/questions/:id', (req, res) => {
   db.run('DELETE FROM exam_questions WHERE question_id = ?', [id]);
   saveDb();
   res.json({ message: '题目删除成功' });
+});
+
+app.post('/api/questions/:id/favorite', (req, res) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) {
+    return res.status(400).json({ error: '无效的题目ID' });
+  }
+  
+  const result = db.exec('SELECT is_favorite FROM questions WHERE id = ?', [id]);
+  if (result.length === 0 || result[0].values.length === 0) {
+    return res.status(404).json({ error: '题目不存在' });
+  }
+  
+  const currentFavorite = result[0].values[0][0] || 0;
+  const newFavorite = currentFavorite === 1 ? 0 : 1;
+  
+  db.run('UPDATE questions SET is_favorite = ? WHERE id = ?', [newFavorite, id]);
+  saveDb();
+  
+  res.json({ 
+    id, 
+    is_favorite: newFavorite, 
+    message: newFavorite === 1 ? '已收藏' : '已取消收藏' 
+  });
+});
+
+app.get('/api/favorites', (req, res) => {
+  const result = db.exec('SELECT * FROM questions WHERE is_favorite = 1 ORDER BY id DESC');
+  const questions = resultToObjects(result);
+  
+  questions.forEach(q => {
+    if (q.level === 'A级') q.level = 'A';
+    else if (q.level === 'B级') q.level = 'B';
+    else if (q.level === 'C级') q.level = 'C';
+    
+    if (q.options) {
+      try {
+        q.options = JSON.parse(q.options);
+      } catch (e) {
+        const opts = {};
+        const lines = q.options.split('\n');
+        lines.forEach(line => {
+          const match = line.match(/^([A-D])\.\s*(.+)$/);
+          if (match) opts[match[1]] = match[2].trim();
+        });
+        q.options = Object.keys(opts).length > 0 ? opts : null;
+      }
+    } else {
+      q.options = null;
+    }
+  });
+  
+  res.json(questions);
 });
 
 app.post('/api/questions/import', upload.single('file'), async (req, res) => {

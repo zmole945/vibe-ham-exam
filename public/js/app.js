@@ -5,10 +5,13 @@ let initialTime = 0;
 let currentPage = 'dashboard';
 let cachedExams = null;
 let cachedResults = null;
+let cachedFavorites = null;
 window.examCurrentPage = 1;
 window.examTotalPages = 1;
 window.resultCurrentPage = 1;
 window.resultTotalPages = 1;
+window.favoriteCurrentPage = 1;
+window.favoriteTotalPages = 1;
 
 const questionCache = {
   data: null,
@@ -108,6 +111,7 @@ function navigateTo(page, save = true) {
   switch(page) {
     case 'dashboard': loadDashboard(); break;
     case 'questions': loadQuestions(); break;
+    case 'favorites': loadFavorites(); break;
     case 'exams': loadExams(); break;
     case 'results': loadResults(); break;
     case 'practice': resetPracticePage(); break;
@@ -217,7 +221,12 @@ function renderQuestionList(questions) {
         <h3>${escapeHtml(q.question)}</h3>
         ${q.options ? `<ul class="question-options">${formatOptions(q.options)}</ul>` : ''}
         <p><strong>答案:</strong> ${escapeHtml(q.answer)}</p>
-        <button class="btn btn-danger" onclick="deleteQuestion(${q.id})" style="margin-top:10px">删除</button>
+        <div style="margin-top:10px; display:flex; gap:10px;">
+          <button class="favorite-btn ${q.is_favorite ? 'favorited' : ''}" onclick="toggleFavorite(${q.id}, this)">
+            ${q.is_favorite ? '★ 已收藏' : '☆ 收藏'}
+          </button>
+          <button class="btn btn-danger" onclick="deleteQuestion(${q.id})">删除</button>
+        </div>
       </div>
     `).join('');
 
@@ -271,6 +280,148 @@ async function deleteQuestion(id) {
   } catch (err) {
     alert('删除失败');
   }
+}
+
+async function toggleFavorite(id, btn) {
+  try {
+    const res = await fetch(`/api/questions/${id}/favorite`, { method: 'POST' });
+    const data = await res.json();
+    
+    if (btn) {
+      if (data.is_favorite === 1) {
+        btn.classList.add('favorited');
+        btn.textContent = '★ 已收藏';
+      } else {
+        btn.classList.remove('favorited');
+        btn.textContent = '☆ 收藏';
+      }
+    }
+    
+    if (cachedQuestions) {
+      const q = cachedQuestions.find(q => q.id === id);
+      if (q) q.is_favorite = data.is_favorite;
+    }
+    
+    if (cachedFavorites) {
+      cachedFavorites = null;
+    }
+  } catch (err) {
+    alert('操作失败');
+  }
+}
+
+async function loadFavorites() {
+  const list = document.getElementById('favoriteList');
+  
+  if (!cachedFavorites) {
+    try {
+      const res = await fetch('/api/favorites');
+      cachedFavorites = await res.json();
+    } catch (err) {
+      list.innerHTML = '<p class="export-hint">加载失败</p>';
+      return;
+    }
+  }
+  
+  const favorites = cachedFavorites;
+  
+  if (favorites.length === 0) {
+    list.innerHTML = '<p class="export-hint">暂无收藏题目，请在题库中收藏题目</p>';
+    document.getElementById('favoritePaginationBar').style.display = 'none';
+    return;
+  }
+  
+  const pageSize = 20;
+  const totalPages = Math.ceil(favorites.length / pageSize);
+  window.favoriteTotalPages = totalPages;
+  window.favoriteCurrentPage = 1;
+  
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  
+  function updateFavoritePagination() {
+    const paginationBar = document.getElementById('favoritePaginationBar');
+    const pageInfo = document.getElementById('favoritePageInfo');
+    const totalCount = document.getElementById('favoriteTotalCount');
+    const prevBtn = document.getElementById('favoritePrevPage');
+    const nextBtn = document.getElementById('favoriteNextPage');
+    const pageInput = document.getElementById('favoritePageInput');
+    
+    if (totalPages > 1) {
+      paginationBar.style.display = 'flex';
+      pageInfo.textContent = `第 ${window.favoriteCurrentPage} / ${totalPages} 页`;
+      totalCount.textContent = `共 ${favorites.length} 道题`;
+      prevBtn.disabled = window.favoriteCurrentPage === 1;
+      nextBtn.disabled = window.favoriteCurrentPage === totalPages;
+      if (pageInput) pageInput.max = totalPages;
+    } else {
+      paginationBar.style.display = 'none';
+    }
+  }
+  
+  function renderFavoritePage(page) {
+    const start = (page - 1) * pageSize;
+    const end = start + pageSize;
+    const pageFavorites = favorites.slice(start, end);
+    
+    list.innerHTML = pageFavorites.map(q => `
+      <div class="favorite-item" id="fav-${q.id}">
+        <div class="question-meta">
+          <span class="level-badge" style="background: ${levelColors[q.level] || '#3498db'}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;">${levelMap[q.level] || 'C级'}</span>
+          <span>题号: ${q.question_no || '-'}</span>
+          <span>题型: ${typeMap[q.type] || q.type}</span>
+          <span>分值: ${q.score}分</span>
+        </div>
+        <h3>${escapeHtml(q.question)}</h3>
+        ${q.options ? `<ul class="question-options">${formatOptions(q.options)}</ul>` : ''}
+        <div class="question-footer">
+          <span class="answer-text">答案: ${escapeHtml(q.answer)}</span>
+          <button class="favorite-btn favorited" onclick="removeFromFavorites(${q.id}, this)">★ 取消收藏</button>
+        </div>
+      </div>
+    `).join('');
+    
+    updateFavoritePagination();
+  }
+  
+  window.goToFavoritePage = function(page) {
+    if (page < 1 || page > totalPages) return;
+    window.favoriteCurrentPage = page;
+    renderFavoritePage(window.favoriteCurrentPage);
+    document.querySelector('.favorites-content').scrollTop = 0;
+  };
+  
+  window.goToFavoritePageInput = function() {
+    const input = document.getElementById('favoritePageInput');
+    const page = parseInt(input.value);
+    if (page && page >= 1 && page <= totalPages) {
+      goToFavoritePage(page);
+      input.value = window.favoriteCurrentPage;
+    } else {
+      input.value = window.favoriteCurrentPage;
+    }
+  };
+  
+  window.removeFromFavorites = async function(id, btn) {
+    await toggleFavorite(id, null);
+    cachedFavorites = cachedFavorites.filter(q => q.id !== id);
+    
+    if (cachedFavorites.length === 0) {
+      list.innerHTML = '<p class="export-hint">暂无收藏题目，请在题库中收藏题目</p>';
+      document.getElementById('favoritePaginationBar').style.display = 'none';
+      return;
+    }
+    
+    const newTotalPages = Math.ceil(cachedFavorites.length / pageSize);
+    if (window.favoriteCurrentPage > newTotalPages) {
+      window.favoriteCurrentPage = newTotalPages || 1;
+    }
+    window.favoriteTotalPages = newTotalPages;
+    renderFavoritePage(window.favoriteCurrentPage);
+  };
+  
+  renderFavoritePage(1);
 }
 
 async function deleteExam(id) {

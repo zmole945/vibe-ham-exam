@@ -13,6 +13,7 @@
       <nav>
         <button class="active" data-page="dashboard">首页</button>
         <button data-page="questions">题库管理</button>
+        <button data-page="favorites">我的收藏</button>
         <button data-page="exams">考试管理</button>
         <button data-page="practice">随机练习</button>
         <button data-page="results">成绩查询</button>
@@ -88,6 +89,27 @@
         </div>
         <div class="questions-content">
           <div class="question-list" id="questionList"></div>
+        </div>
+      </section>
+
+      <section id="page-favorites" class="page favorites-page">
+        <div class="favorites-header">
+          <h2>我的收藏</h2>
+          <div class="pagination-bar" id="favoritePaginationBar" style="display:none;">
+            <button class="btn btn-secondary" id="favoritePrevPage" onclick="goToFavoritePage(window.favoriteCurrentPage - 1)">上一页</button>
+            <span id="favoritePageInfo">第 1 / 1 页</span>
+            <span id="favoriteTotalCount" style="color:#666;"></span>
+            <button class="btn btn-secondary" id="favoriteNextPage" onclick="goToFavoritePage(window.favoriteCurrentPage + 1)">下一页</button>
+            <div style="display:flex;align-items:center;gap:5px;margin-left:15px;border-left:1px solid #ddd;padding-left:15px;">
+              <span>跳至</span>
+              <input type="number" id="favoritePageInput" min="1" style="width:50px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;text-align:center;" onkeypress="if(event.key==='Enter')goToFavoritePageInput()">
+              <span>页</span>
+              <button class="btn btn-secondary" onclick="goToFavoritePageInput()" style="padding:4px 10px;">前往</button>
+            </div>
+          </div>
+        </div>
+        <div class="favorites-content">
+          <div class="favorite-list" id="favoriteList"></div>
         </div>
       </section>
 
