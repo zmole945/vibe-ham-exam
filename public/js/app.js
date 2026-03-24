@@ -3,6 +3,9 @@ let examTimer = null;
 let timeLeft = 0;
 let initialTime = 0;
 let currentPage = 'dashboard';
+let cachedExams = null;
+window.examCurrentPage = 1;
+window.examTotalPages = 1;
 
 const questionCache = {
   data: null,
@@ -470,29 +473,85 @@ async function loadExams() {
   try {
     const res = await fetch('/api/exams');
     const exams = await res.json();
+    cachedExams = exams;
+    
     const list = document.getElementById('examList');
 
     if (exams.length === 0) {
       list.innerHTML = '<p class="export-hint">暂无考试，请创建考试</p>';
+      document.getElementById('examPaginationBar').style.display = 'none';
       return;
     }
 
-    list.innerHTML = exams.map(e => `
-      <div class="exam-item">
-        <div class="exam-info">
-          <h3>${escapeHtml(e.title)}</h3>
-          <div class="exam-meta">
-            <span>时长: ${e.duration}分钟</span> |
-            <span>总分: ${e.total_score}分</span> |
-            <span>题目: ${e.question_count}道</span>
+    const pageSize = 10;
+    const totalPages = Math.ceil(exams.length / pageSize);
+    window.examTotalPages = totalPages;
+    window.examCurrentPage = 1;
+
+    function updateExamPagination() {
+      const paginationBar = document.getElementById('examPaginationBar');
+      const pageInfo = document.getElementById('examPageInfo');
+      const totalCount = document.getElementById('examTotalCount');
+      const prevBtn = document.getElementById('examPrevPage');
+      const nextBtn = document.getElementById('examNextPage');
+      const pageInput = document.getElementById('examPageInput');
+      
+      if (totalPages > 1) {
+        paginationBar.style.display = 'flex';
+        pageInfo.textContent = `第 ${window.examCurrentPage} / ${totalPages} 页`;
+        totalCount.textContent = `共 ${exams.length} 个考试`;
+        prevBtn.disabled = window.examCurrentPage === 1;
+        nextBtn.disabled = window.examCurrentPage === totalPages;
+        if (pageInput) pageInput.max = totalPages;
+      } else {
+        paginationBar.style.display = 'none';
+      }
+    }
+
+    function renderExamPage(page) {
+      const start = (page - 1) * pageSize;
+      const end = start + pageSize;
+      const pageExams = exams.slice(start, end);
+
+      list.innerHTML = pageExams.map(e => `
+        <div class="exam-item">
+          <div class="exam-info">
+            <h3>${escapeHtml(e.title)}</h3>
+            <div class="exam-meta">
+              <span>时长: ${e.duration}分钟</span> |
+              <span>总分: ${e.total_score}分</span> |
+              <span>题目: ${e.question_count}道</span>
+            </div>
+          </div>
+          <div class="exam-actions">
+            <button class="btn btn-primary btn-sm" onclick="startExam(${e.id})">参加考试</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteExam(${e.id})">删除</button>
           </div>
         </div>
-        <div class="exam-actions">
-          <button class="btn btn-primary" onclick="startExam(${e.id})">参加考试</button>
-          <button class="btn btn-danger" onclick="deleteExam(${e.id})" style="margin-left: 10px;">删除</button>
-        </div>
-      </div>
-    `).join('');
+      `).join('');
+
+      updateExamPagination();
+    }
+
+    window.goToExamPage = function(page) {
+      if (page < 1 || page > totalPages) return;
+      window.examCurrentPage = page;
+      renderExamPage(window.examCurrentPage);
+      document.querySelector('.exams-content').scrollTop = 0;
+    };
+
+    window.goToExamPageInput = function() {
+      const input = document.getElementById('examPageInput');
+      const page = parseInt(input.value);
+      if (page && page >= 1 && page <= totalPages) {
+        goToExamPage(page);
+        input.value = window.examCurrentPage;
+      } else {
+        input.value = window.examCurrentPage;
+      }
+    };
+
+    renderExamPage(1);
   } catch (err) {
     console.error('加载考试列表失败:', err);
   }

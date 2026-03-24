@@ -91,12 +91,28 @@
         </div>
       </section>
 
-      <section id="page-exams" class="page">
-        <h2>考试管理</h2>
-        <div class="toolbar">
-          <button class="btn btn-primary" onclick="showExamModal()">创建考试</button>
+      <section id="page-exams" class="page exams-page">
+        <div class="exams-header">
+          <h2>考试管理</h2>
+          <div class="toolbar">
+            <button class="btn btn-primary" onclick="showExamModal()">创建考试</button>
+          </div>
+          <div class="pagination-bar" id="examPaginationBar" style="display:none;">
+            <button class="btn btn-secondary" id="examPrevPage" onclick="goToExamPage(window.examCurrentPage - 1)">上一页</button>
+            <span id="examPageInfo">第 1 / 1 页</span>
+            <span id="examTotalCount" style="color:#666;"></span>
+            <button class="btn btn-secondary" id="examNextPage" onclick="goToExamPage(window.examCurrentPage + 1)">下一页</button>
+            <div style="display:flex;align-items:center;gap:5px;margin-left:15px;border-left:1px solid #ddd;padding-left:15px;">
+              <span>跳至</span>
+              <input type="number" id="examPageInput" min="1" style="width:50px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;text-align:center;" onkeypress="if(event.key==='Enter')goToExamPageInput()">
+              <span>页</span>
+              <button class="btn btn-secondary" onclick="goToExamPageInput()" style="padding:4px 10px;">前往</button>
+            </div>
+          </div>
         </div>
-        <div class="exam-list" id="examList"></div>
+        <div class="exams-content">
+          <div class="exam-list" id="examList"></div>
+        </div>
       </section>
 
       <section id="page-exam" class="page">

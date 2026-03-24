@@ -160,6 +160,60 @@ h2 {
   background: #c0392b;
 }
 
+.exams-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 180px);
+  min-height: 500px;
+}
+
+.exams-header {
+  flex-shrink: 0;
+  background: #fff;
+  padding: 15px 20px;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.exams-header h2 {
+  margin-top: 0;
+  margin-bottom: 15px;
+}
+
+.exams-header .toolbar {
+  margin-bottom: 15px;
+}
+
+.exams-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 15px;
+  margin-top: 15px;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #e0e0e0;
+  box-shadow: inset 0 2px 8px rgba(0,0,0,0.05);
+  min-height: 0;
+}
+
+.exams-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.exams-content::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 4px;
+}
+
+.exams-content::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 4px;
+}
+
+.exams-content::-webkit-scrollbar-thumb:hover {
+  background: #a1a1a1;
+}
+
 .questions-page {
   display: flex;
   flex-direction: column;
