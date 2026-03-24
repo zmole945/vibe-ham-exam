@@ -4,8 +4,11 @@ let timeLeft = 0;
 let initialTime = 0;
 let currentPage = 'dashboard';
 let cachedExams = null;
+let cachedResults = null;
 window.examCurrentPage = 1;
 window.examTotalPages = 1;
+window.resultCurrentPage = 1;
+window.resultTotalPages = 1;
 
 const questionCache = {
   data: null,
@@ -1100,28 +1103,84 @@ async function loadResults() {
   try {
     const res = await fetch('/api/results');
     const results = await res.json();
+    cachedResults = results;
+    
     const tbody = document.getElementById('resultsList');
 
     if (results.length === 0) {
       tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">暂无成绩记录</td></tr>';
+      document.getElementById('resultPaginationBar').style.display = 'none';
       return;
     }
 
-    tbody.innerHTML = results.map(r => `
-      <tr class="result-row">
-        <td class="col-title" title="${escapeHtml(r.exam_title)}">${escapeHtml(r.exam_title)}</td>
-        <td class="col-name">${escapeHtml(r.student_name)}</td>
-        <td class="col-id">${escapeHtml(r.student_id || '-')}</td>
-        <td class="col-score"><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
-        <td class="col-total">${r.total_score}</td>
-        <td class="col-duration">${formatDuration(r.duration)} / ${r.exam_duration ? r.exam_duration + '分钟' : '不限'}</td>
-        <td class="col-time">${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
-        <td class="col-action">
-          <button class="btn btn-secondary btn-sm" onclick="viewResultDetail(${r.id})">查看</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteResult(${r.id})">删除</button>
-        </td>
-      </tr>
-    `).join('');
+    const pageSize = 20;
+    const totalPages = Math.ceil(results.length / pageSize);
+    window.resultTotalPages = totalPages;
+    window.resultCurrentPage = 1;
+
+    function updateResultPagination() {
+      const paginationBar = document.getElementById('resultPaginationBar');
+      const pageInfo = document.getElementById('resultPageInfo');
+      const totalCount = document.getElementById('resultTotalCount');
+      const prevBtn = document.getElementById('resultPrevPage');
+      const nextBtn = document.getElementById('resultNextPage');
+      const pageInput = document.getElementById('resultPageInput');
+      
+      if (totalPages > 1) {
+        paginationBar.style.display = 'flex';
+        pageInfo.textContent = `第 ${window.resultCurrentPage} / ${totalPages} 页`;
+        totalCount.textContent = `共 ${results.length} 条记录`;
+        prevBtn.disabled = window.resultCurrentPage === 1;
+        nextBtn.disabled = window.resultCurrentPage === totalPages;
+        if (pageInput) pageInput.max = totalPages;
+      } else {
+        paginationBar.style.display = 'none';
+      }
+    }
+
+    function renderResultPage(page) {
+      const start = (page - 1) * pageSize;
+      const end = start + pageSize;
+      const pageResults = results.slice(start, end);
+
+      tbody.innerHTML = pageResults.map(r => `
+        <tr class="result-row">
+          <td class="col-title" title="${escapeHtml(r.exam_title)}">${escapeHtml(r.exam_title)}</td>
+          <td class="col-name">${escapeHtml(r.student_name)}</td>
+          <td class="col-id">${escapeHtml(r.student_id || '-')}</td>
+          <td class="col-score"><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
+          <td class="col-total">${r.total_score}</td>
+          <td class="col-duration">${formatDuration(r.duration)} / ${r.exam_duration ? r.exam_duration + '分钟' : '不限'}</td>
+          <td class="col-time">${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
+          <td class="col-action">
+            <button class="btn btn-secondary btn-sm" onclick="viewResultDetail(${r.id})">查看</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteResult(${r.id})">删除</button>
+          </td>
+        </tr>
+      `).join('');
+
+      updateResultPagination();
+    }
+
+    window.goToResultPage = function(page) {
+      if (page < 1 || page > totalPages) return;
+      window.resultCurrentPage = page;
+      renderResultPage(window.resultCurrentPage);
+      document.querySelector('.results-content').scrollTop = 0;
+    };
+
+    window.goToResultPageInput = function() {
+      const input = document.getElementById('resultPageInput');
+      const page = parseInt(input.value);
+      if (page && page >= 1 && page <= totalPages) {
+        goToResultPage(page);
+        input.value = window.resultCurrentPage;
+      } else {
+        input.value = window.resultCurrentPage;
+      }
+    };
+
+    renderResultPage(1);
   } catch (err) {
     console.error('加载成绩失败:', err);
   }

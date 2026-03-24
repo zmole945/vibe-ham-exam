@@ -151,24 +151,40 @@
         <div id="practiceContent" style="display: none;"></div>
       </section>
 
-      <section id="page-results" class="page">
-        <h2>成绩查询</h2>
-        <div class="table-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th class="col-title">考试名称</th>
-                <th class="col-name">考生姓名</th>
-                <th class="col-id">学号</th>
-                <th class="col-score">得分</th>
-                <th class="col-total">总分</th>
-                <th class="col-duration">用时/总时长</th>
-                <th class="col-time">提交时间</th>
-                <th class="col-action">操作</th>
-              </tr>
-            </thead>
-            <tbody id="resultsList"></tbody>
-          </table>
+      <section id="page-results" class="page results-page">
+        <div class="results-header">
+          <h2>成绩查询</h2>
+          <div class="pagination-bar" id="resultPaginationBar" style="display:none;">
+            <button class="btn btn-secondary" id="resultPrevPage" onclick="goToResultPage(window.resultCurrentPage - 1)">上一页</button>
+            <span id="resultPageInfo">第 1 / 1 页</span>
+            <span id="resultTotalCount" style="color:#666;"></span>
+            <button class="btn btn-secondary" id="resultNextPage" onclick="goToResultPage(window.resultCurrentPage + 1)">下一页</button>
+            <div style="display:flex;align-items:center;gap:5px;margin-left:15px;border-left:1px solid #ddd;padding-left:15px;">
+              <span>跳至</span>
+              <input type="number" id="resultPageInput" min="1" style="width:50px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;text-align:center;" onkeypress="if(event.key==='Enter')goToResultPageInput()">
+              <span>页</span>
+              <button class="btn btn-secondary" onclick="goToResultPageInput()" style="padding:4px 10px;">前往</button>
+            </div>
+          </div>
+        </div>
+        <div class="results-content">
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="col-title">考试名称</th>
+                  <th class="col-name">考生姓名</th>
+                  <th class="col-id">学号</th>
+                  <th class="col-score">得分</th>
+                  <th class="col-total">总分</th>
+                  <th class="col-duration">用时/总时长</th>
+                  <th class="col-time">提交时间</th>
+                  <th class="col-action">操作</th>
+                </tr>
+              </thead>
+              <tbody id="resultsList"></tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>
