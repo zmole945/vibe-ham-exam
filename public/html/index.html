@@ -137,21 +137,23 @@
 
       <section id="page-results" class="page">
         <h2>成绩查询</h2>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>考试名称</th>
-              <th>考生姓名</th>
-              <th>学号</th>
-              <th>得分</th>
-              <th>总分</th>
-              <th>用时/总时长</th>
-              <th>提交时间</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="resultsList"></tbody>
-        </table>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="col-title">考试名称</th>
+                <th class="col-name">考生姓名</th>
+                <th class="col-id">学号</th>
+                <th class="col-score">得分</th>
+                <th class="col-total">总分</th>
+                <th class="col-duration">用时/总时长</th>
+                <th class="col-time">提交时间</th>
+                <th class="col-action">操作</th>
+              </tr>
+            </thead>
+            <tbody id="resultsList"></tbody>
+          </table>
+        </div>
       </section>
     </main>
   </div>

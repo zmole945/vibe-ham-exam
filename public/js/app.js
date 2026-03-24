@@ -1050,16 +1050,16 @@ async function loadResults() {
 
     tbody.innerHTML = results.map(r => `
       <tr class="result-row">
-        <td>${escapeHtml(r.exam_title)}</td>
-        <td>${escapeHtml(r.student_name)}</td>
-        <td>${escapeHtml(r.student_id || '-')}</td>
-        <td><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
-        <td>${r.total_score}</td>
-        <td>${formatDuration(r.duration)} / ${r.exam_duration ? r.exam_duration + '分钟' : '不限'}</td>
-        <td>${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
-        <td>
-          <button class="btn btn-secondary" onclick="viewResultDetail(${r.id})">查看</button>
-          <button class="btn btn-danger" onclick="deleteResult(${r.id})" style="margin-left: 5px;">删除</button>
+        <td class="col-title" title="${escapeHtml(r.exam_title)}">${escapeHtml(r.exam_title)}</td>
+        <td class="col-name">${escapeHtml(r.student_name)}</td>
+        <td class="col-id">${escapeHtml(r.student_id || '-')}</td>
+        <td class="col-score"><strong style="color: ${r.score / r.total_score >= 0.6 ? '#27ae60' : '#e74c3c'}">${r.score}</strong></td>
+        <td class="col-total">${r.total_score}</td>
+        <td class="col-duration">${formatDuration(r.duration)} / ${r.exam_duration ? r.exam_duration + '分钟' : '不限'}</td>
+        <td class="col-time">${new Date(r.submitted_at).toLocaleString('zh-CN')}</td>
+        <td class="col-action">
+          <button class="btn btn-secondary btn-sm" onclick="viewResultDetail(${r.id})">查看</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteResult(${r.id})">删除</button>
         </td>
       </tr>
     `).join('');

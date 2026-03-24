@@ -128,6 +128,11 @@ h2 {
   transition: all 0.3s;
 }
 
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
 .btn-primary {
   background: #3498db;
   color: #fff;
@@ -362,20 +367,38 @@ h2 {
 .data-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .data-table th,
 .data-table td {
-  padding: 15px;
+  padding: 12px 10px;
   text-align: left;
   border-bottom: 1px solid #ecf0f1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .data-table th {
   background: #3498db;
   color: #fff;
   font-weight: 600;
+  font-size: 14px;
 }
+
+.data-table td {
+  font-size: 14px;
+}
+
+.data-table .col-title { width: 18%; }
+.data-table .col-name { width: 10%; }
+.data-table .col-id { width: 10%; }
+.data-table .col-score { width: 8%; text-align: center; }
+.data-table .col-total { width: 8%; text-align: center; }
+.data-table .col-duration { width: 14%; text-align: center; }
+.data-table .col-time { width: 18%; }
+.data-table .col-action { width: 14%; text-align: center; }
 
 .data-table tr:hover {
   background: #f8f9fa;
@@ -391,6 +414,12 @@ h2 {
 
 .result-info-bar {
   transition: all 0.3s;
+}
+
+.table-container {
+  overflow-x: auto;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
 
 .modal {
