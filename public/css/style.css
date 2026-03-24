@@ -160,18 +160,23 @@ h2 {
   background: #c0392b;
 }
 
-.exams-page {
-  display: flex;
+.page.exams-page {
+  display: none;
   flex-direction: column;
-  height: calc(100vh - 180px);
-  min-height: 500px;
+  padding: 20px;
+  height: calc(100vh - 140px);
+  box-sizing: border-box;
+}
+
+.page.exams-page.active {
+  display: flex;
 }
 
 .exams-header {
   flex-shrink: 0;
   background: #fff;
   padding: 15px 20px;
-  border-radius: 10px 10px 0 0;
+  border-radius: 10px;
   box-shadow: 0 2px 10px rgba(0,0,0,0.1);
 }
 
