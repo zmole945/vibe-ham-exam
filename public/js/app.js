@@ -348,13 +348,13 @@ async function loadFavorites() {
     const nextBtn = document.getElementById('favoriteNextPage');
     const pageInput = document.getElementById('favoritePageInput');
     
-    if (totalPages > 1) {
+    if (window.favoriteTotalPages > 1) {
       paginationBar.style.display = 'flex';
-      pageInfo.textContent = `第 ${window.favoriteCurrentPage} / ${totalPages} 页`;
-      totalCount.textContent = `共 ${favorites.length} 道题`;
+      pageInfo.textContent = `第 ${window.favoriteCurrentPage} / ${window.favoriteTotalPages} 页`;
+      totalCount.textContent = `共 ${cachedFavorites.length} 道题`;
       prevBtn.disabled = window.favoriteCurrentPage === 1;
-      nextBtn.disabled = window.favoriteCurrentPage === totalPages;
-      if (pageInput) pageInput.max = totalPages;
+      nextBtn.disabled = window.favoriteCurrentPage === window.favoriteTotalPages;
+      if (pageInput) pageInput.max = window.favoriteTotalPages;
     } else {
       paginationBar.style.display = 'none';
     }
@@ -363,7 +363,7 @@ async function loadFavorites() {
   function renderFavoritePage(page) {
     const start = (page - 1) * pageSize;
     const end = start + pageSize;
-    const pageFavorites = favorites.slice(start, end);
+    const pageFavorites = cachedFavorites.slice(start, end);
     
     list.innerHTML = pageFavorites.map(q => `
       <div class="favorite-item" id="fav-${q.id}">
@@ -386,7 +386,7 @@ async function loadFavorites() {
   }
   
   window.goToFavoritePage = function(page) {
-    if (page < 1 || page > totalPages) return;
+    if (page < 1 || page > window.favoriteTotalPages) return;
     window.favoriteCurrentPage = page;
     renderFavoritePage(window.favoriteCurrentPage);
     document.querySelector('.favorites-content').scrollTop = 0;
@@ -395,7 +395,7 @@ async function loadFavorites() {
   window.goToFavoritePageInput = function() {
     const input = document.getElementById('favoritePageInput');
     const page = parseInt(input.value);
-    if (page && page >= 1 && page <= totalPages) {
+    if (page && page >= 1 && page <= window.favoriteTotalPages) {
       goToFavoritePage(page);
       input.value = window.favoriteCurrentPage;
     } else {
@@ -404,21 +404,31 @@ async function loadFavorites() {
   };
   
   window.removeFromFavorites = async function(id, btn) {
-    await toggleFavorite(id, null);
-    cachedFavorites = cachedFavorites.filter(q => q.id !== id);
-    
-    if (cachedFavorites.length === 0) {
-      list.innerHTML = '<p class="export-hint">暂无收藏题目，请在题库中收藏题目</p>';
-      document.getElementById('favoritePaginationBar').style.display = 'none';
-      return;
+    try {
+      await toggleFavorite(id, null);
+      
+      const idx = cachedFavorites.findIndex(q => q.id === id);
+      if (idx > -1) {
+        cachedFavorites.splice(idx, 1);
+      }
+      
+      if (cachedFavorites.length === 0) {
+        list.innerHTML = '<p class="export-hint">暂无收藏题目，请在题库中收藏题目</p>';
+        document.getElementById('favoritePaginationBar').style.display = 'none';
+        return;
+      }
+      
+      const newTotalPages = Math.ceil(cachedFavorites.length / pageSize);
+      window.favoriteTotalPages = newTotalPages;
+      
+      if (window.favoriteCurrentPage > newTotalPages) {
+        window.favoriteCurrentPage = newTotalPages || 1;
+      }
+      
+      renderFavoritePage(window.favoriteCurrentPage);
+    } catch (err) {
+      console.error('取消收藏失败:', err);
     }
-    
-    const newTotalPages = Math.ceil(cachedFavorites.length / pageSize);
-    if (window.favoriteCurrentPage > newTotalPages) {
-      window.favoriteCurrentPage = newTotalPages || 1;
-    }
-    window.favoriteTotalPages = newTotalPages;
-    renderFavoritePage(window.favoriteCurrentPage);
   };
   
   renderFavoritePage(1);
