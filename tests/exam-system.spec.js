@@ -17,6 +17,9 @@ test.describe('考试系统自动化测试', () => {
     await page.click('button[data-page="questions"]');
     await expect(page.locator('#page-questions')).toBeVisible();
 
+    await page.click('button[data-page="favorites"]');
+    await expect(page.locator('#page-favorites')).toBeVisible();
+
     await page.click('button[data-page="exams"]');
     await expect(page.locator('#page-exams')).toBeVisible();
 
@@ -30,7 +33,35 @@ test.describe('考试系统自动化测试', () => {
     await expect(page.locator('#page-dashboard')).toBeVisible();
   });
 
-  test('03 - 随机练习页面显示测试', async ({ page }) => {
+  test('03 - 收藏功能测试', async ({ page }) => {
+    await page.click('button[data-page="questions"]');
+    await page.waitForSelector('.question-item', { timeout: 5000 });
+    
+    const firstQuestion = page.locator('.question-item').first();
+    await firstQuestion.scrollIntoViewIfNeeded();
+    
+    const firstFavoriteBtn = firstQuestion.locator('.favorite-btn');
+    const initialText = await firstFavoriteBtn.textContent();
+    
+    await firstFavoriteBtn.click();
+    await page.waitForTimeout(800);
+    
+    const newText = await firstFavoriteBtn.textContent();
+    expect(newText).not.toBe(initialText);
+    
+    await page.click('button[data-page="favorites"]');
+    await page.waitForTimeout(1000);
+    
+    const favoriteItems = await page.locator('.favorite-item').count();
+    
+    if (favoriteItems > 0) {
+      const firstUnfavoriteBtn = page.locator('.favorite-item .favorite-btn').first();
+      await firstUnfavoriteBtn.click();
+      await page.waitForTimeout(800);
+    }
+  });
+
+  test('04 - 随机练习页面显示测试', async ({ page }) => {
     await page.click('button[data-page="practice"]');
     
     await expect(page.locator('.practice-selector')).toBeVisible();
