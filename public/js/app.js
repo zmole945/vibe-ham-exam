@@ -303,7 +303,17 @@ async function toggleFavorite(id, btn) {
     }
     
     if (cachedFavorites) {
-      cachedFavorites = null;
+      if (data.is_favorite === 1) {
+        const q = cachedQuestions ? cachedQuestions.find(q => q.id === id) : null;
+        if (q && !cachedFavorites.find(f => f.id === id)) {
+          cachedFavorites.push(q);
+        }
+      } else {
+        const idx = cachedFavorites.findIndex(q => q.id === id);
+        if (idx > -1) {
+          cachedFavorites.splice(idx, 1);
+        }
+      }
     }
   } catch (err) {
     alert('操作失败');
@@ -405,11 +415,16 @@ async function loadFavorites() {
   
   window.removeFromFavorites = async function(id, btn) {
     try {
-      await toggleFavorite(id, null);
-      
       const idx = cachedFavorites.findIndex(q => q.id === id);
       if (idx > -1) {
         cachedFavorites.splice(idx, 1);
+      }
+      
+      await fetch(`/api/questions/${id}/favorite`, { method: 'POST' });
+      
+      if (cachedQuestions) {
+        const q = cachedQuestions.find(q => q.id === id);
+        if (q) q.is_favorite = 0;
       }
       
       if (cachedFavorites.length === 0) {
