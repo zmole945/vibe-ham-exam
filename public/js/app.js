@@ -350,25 +350,21 @@ async function loadFavorites() {
   const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
   const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
   
-  function updateFavoritePagination() {
-    const paginationBar = document.getElementById('favoritePaginationBar');
-    const pageInfo = document.getElementById('favoritePageInfo');
-    const totalCount = document.getElementById('favoriteTotalCount');
-    const prevBtn = document.getElementById('favoritePrevPage');
-    const nextBtn = document.getElementById('favoriteNextPage');
-    const pageInput = document.getElementById('favoritePageInput');
-    
-    if (window.favoriteTotalPages > 1) {
-      paginationBar.style.display = 'flex';
-      pageInfo.textContent = `第 ${window.favoriteCurrentPage} / ${window.favoriteTotalPages} 页`;
-      totalCount.textContent = `共 ${cachedFavorites.length} 道题`;
-      prevBtn.disabled = window.favoriteCurrentPage === 1;
-      nextBtn.disabled = window.favoriteCurrentPage === window.favoriteTotalPages;
-      if (pageInput) pageInput.max = window.favoriteTotalPages;
-    } else {
-      paginationBar.style.display = 'none';
-    }
-  }
+function updateFavoritePagination() {
+     const paginationBar = document.getElementById('favoritePaginationBar');
+     const pageInfo = document.getElementById('favoritePageInfo');
+     const totalCount = document.getElementById('favoriteTotalCount');
+     const prevBtn = document.getElementById('favoritePrevPage');
+     const nextBtn = document.getElementById('favoriteNextPage');
+     const pageInput = document.getElementById('favoritePageInput');
+     
+     paginationBar.style.display = 'flex';
+     pageInfo.textContent = `第 ${window.favoriteCurrentPage} / ${window.favoriteTotalPages} 页`;
+     totalCount.textContent = `共 ${cachedFavorites.length} 道题`;
+     prevBtn.disabled = window.favoriteCurrentPage === 1;
+     nextBtn.disabled = window.favoriteCurrentPage === window.favoriteTotalPages;
+     if (pageInput) pageInput.max = window.favoriteTotalPages;
+   }
   
   function renderFavoritePage(page) {
     const start = (page - 1) * pageSize;

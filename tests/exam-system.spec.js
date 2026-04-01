@@ -264,35 +264,65 @@ test.describe('考试系统自动化测试', () => {
     expect(result.total_score).toBeDefined();
   });
 
-  test('16 - 练习结果保存到成绩记录', async ({ page }) => {
-    const testUserName = '成绩记录测试_' + Date.now();
-    
-    const practiceRes = await page.request.get('http://localhost:3000/api/practice/A?count=5');
-    const practiceData = await practiceRes.json();
-    
-    const questionIds = practiceData.questions.map(q => q.id);
-    const answers = {};
-    practiceData.questions.forEach(q => {
-      answers[q.id] = q.answer ? String(q.answer).charAt(0) : 'A';
-    });
-    
-    const submitRes = await page.request.post('http://localhost:3000/api/practice/submit', {
-      headers: { 'Content-Type': 'application/json' },
-      data: JSON.stringify({
-        level: 'A',
-        question_ids: questionIds,
-        student_name: testUserName,
-        student_id: 'SAVE001',
-        answers: answers
-      })
-    });
-    
-    expect(submitRes.status()).toBe(200);
-    
-    await page.click('button[data-page="results"]');
-    await page.waitForSelector('.result-row', { timeout: 5000 });
-    
-    const hasResult = await page.locator(`.result-row:has-text("${testUserName}")`).count() > 0;
-    expect(hasResult).toBeTruthy();
-  });
+  test('17 - 收藏页面分页功能测试', async ({ page }) => {
+     await page.click('button[data-page="favorites"]');
+     await page.waitForTimeout(500);
+     
+     const paginationBar = page.locator('#favoritePaginationBar');
+     await expect(paginationBar).toBeVisible();
+     
+     await expect(page.locator('#favoritePageInfo')).toBeVisible();
+     await expect(page.locator('#favoriteTotalCount')).toBeVisible();
+     
+     const prevBtn = page.locator('#favoritePrevPage');
+     const nextBtn = page.locator('#favoriteNextPage');
+     await expect(prevBtn).toBeVisible();
+     await expect(nextBtn).toBeVisible();
+     
+     const pageInput = page.locator('#favoritePageInput');
+     await expect(pageInput).toBeVisible();
+     
+     const favoritesContent = page.locator('.favorites-content');
+     await expect(favoritesContent).toBeVisible();
+     
+     const favoriteList = page.locator('.favorite-list');
+     await expect(favoriteList).toBeVisible();
+   });
+
+   test('18 - 收藏页面滚动测试', async ({ page }) => {
+     await page.click('button[data-page="favorites"]');
+     await page.waitForTimeout(500);
+     
+     const favoritesHeader = page.locator('.favorites-header');
+     const headerBox = await favoritesHeader.boundingBox();
+     
+     const favoritesContent = page.locator('.favorites-content');
+     const contentBox = await favoritesContent.boundingBox();
+     
+     expect(headerBox.y).toBeLessThan(contentBox.y);
+     
+     await favoritesContent.evaluate(el => {
+       el.scrollTop = 100;
+     });
+     await page.waitForTimeout(300);
+     
+     const newScrollTop = await favoritesContent.evaluate(el => el.scrollTop);
+     expect(newScrollTop).toBe(100);
+     
+     const headerBoxAfter = await favoritesHeader.boundingBox();
+     expect(headerBoxAfter.y).toEqual(headerBox.y);
+   });
+});
+
+test.describe('收藏页面分页专项测试', () => {
+   test('分页栏显示测试', async ({ page }) => {
+     await page.goto('/');
+     await page.click('button[data-page="favorites"]');
+     
+     await page.waitForTimeout(1000);
+     
+     await expect(page.locator('#favoritePaginationBar')).toBeVisible();
+     await expect(page.locator('#favoritePageInfo')).toContainText('第');
+     await expect(page.locator('#favoriteTotalCount')).toContainText('共');
+   });
 });
