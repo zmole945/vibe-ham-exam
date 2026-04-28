@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>在线考试系统</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/exam/css/style.css">
 </head>
 <body>
   <div class="container">
@@ -12,11 +12,15 @@
       <h1>在线考试系统</h1>
       <nav>
         <button class="active" data-page="dashboard">首页</button>
+        <button data-page="users">人员管理</button>
         <button data-page="questions">题库管理</button>
+        <button data-page="browse">题目浏览</button>
         <button data-page="favorites">我的收藏</button>
         <button data-page="exams">考试管理</button>
         <button data-page="practice">随机练习</button>
+        <button data-page="practices">练习管理</button>
         <button data-page="results">成绩查询</button>
+        <button data-page="backup">备份恢复</button>
       </nav>
     </header>
 
@@ -113,6 +117,46 @@
         </div>
       </section>
 
+      <section id="page-browse" class="page browse-page">
+        <div class="browse-header">
+          <h2>题目浏览</h2>
+          <p style="color:#666;margin-bottom:15px;">浏览题库，收藏感兴趣的题目方便后续练习</p>
+          <div class="level-tabs" id="browseLevelTabs">
+            <button class="level-tab active" data-level="" onclick="filterBrowseByLevel('')">
+              <span class="tab-label">全部</span>
+              <span class="tab-count" id="browse-count-all">0</span>
+            </button>
+            <button class="level-tab" data-level="A" onclick="filterBrowseByLevel('A')">
+              <span class="tab-label">A级</span>
+              <span class="tab-count" id="browse-count-A">0</span>
+            </button>
+            <button class="level-tab" data-level="B" onclick="filterBrowseByLevel('B')">
+              <span class="tab-label">B级</span>
+              <span class="tab-count" id="browse-count-B">0</span>
+            </button>
+            <button class="level-tab" data-level="C" onclick="filterBrowseByLevel('C')">
+              <span class="tab-label">C级</span>
+              <span class="tab-count" id="browse-count-C">0</span>
+            </button>
+          </div>
+          <div class="pagination-bar" id="browsePaginationBar" style="display:none;">
+            <button class="btn btn-secondary" id="browsePrevPage" onclick="goToBrowsePage(window.browseCurrentPage - 1)">上一页</button>
+            <span id="browsePageInfo">第 1 / 1 页</span>
+            <span id="browseTotalCount" style="color:#666;"></span>
+            <button class="btn btn-secondary" id="browseNextPage" onclick="goToBrowsePage(window.browseCurrentPage + 1)">下一页</button>
+            <div style="display:flex;align-items:center;gap:5px;margin-left:15px;border-left:1px solid #ddd;padding-left:15px;">
+              <span>跳至</span>
+              <input type="number" id="browsePageInput" min="1" style="width:50px;padding:4px 6px;border:1px solid #ddd;border-radius:4px;text-align:center;" onkeypress="if(event.key==='Enter')goToBrowsePageInput()">
+              <span>页</span>
+              <button class="btn btn-secondary" onclick="goToBrowsePageInput()" style="padding:4px 10px;">前往</button>
+            </div>
+          </div>
+        </div>
+        <div class="browse-content">
+          <div class="browse-list" id="browseList"></div>
+        </div>
+      </section>
+
       <section id="page-exams" class="page exams-page">
         <div class="exams-header">
           <h2>考试管理</h2>
@@ -173,6 +217,27 @@
         <div id="practiceContent" style="display: none;"></div>
       </section>
 
+      <section id="page-users" class="page">
+        <h2>人员管理</h2>
+        <div class="toolbar">
+          <button class="btn btn-primary" onclick="showUserModal()">添加用户</button>
+        </div>
+        <div id="userList" style="display: grid; gap: 15px; margin-top: 20px;"></div>
+      </section>
+
+      <section id="page-practices" class="page">
+        <h2>练习管理</h2>
+        <div class="toolbar">
+          <button class="btn btn-primary" onclick="showPracticeModal()">创建练习</button>
+        </div>
+        <div id="practiceList" style="display: grid; gap: 15px; margin-top: 20px;"></div>
+      </section>
+
+      <section id="page-backup" class="page">
+        <h2>备份恢复</h2>
+        <div id="backupContent"></div>
+      </section>
+
       <section id="page-results" class="page results-page">
         <div class="results-header">
           <h2>成绩查询</h2>
@@ -219,6 +284,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js"></script>
+  <script src="/exam/js/app.js"></script>
 </body>
 </html>

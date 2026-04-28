@@ -6,12 +6,112 @@ let currentPage = 'dashboard';
 let cachedExams = null;
 let cachedResults = null;
 let cachedFavorites = null;
+let currentUser = null;
+let sessionId = null;
+let cachedUsers = null;
+let cachedPractices = null;
 window.examCurrentPage = 1;
 window.examTotalPages = 1;
 window.resultCurrentPage = 1;
 window.resultTotalPages = 1;
 window.favoriteCurrentPage = 1;
 window.favoriteTotalPages = 1;
+window.userCurrentPage = 1;
+window.userTotalPages = 1;
+window.practiceCurrentPage = 1;
+window.practiceTotalPages = 1;
+window.browseCurrentPage = 1;
+window.browseTotalPages = 1;
+const API_BASE = '/exam';
+
+const ROLES = {
+  sys_admin: { name: '系统管理员', level: 3 },
+  admin: { name: '管理员', level: 2 },
+  student: { name: '考生', level: 1 }
+};
+
+function getAuthHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'x-session-id': sessionId
+  };
+}
+
+function checkLogin() {
+  sessionId = sessionStorage.getItem('sessionId');
+  const userStr = sessionStorage.getItem('user');
+  
+  if (!sessionId || !userStr) {
+    window.location.href = '/exam/html/login.html';
+    return false;
+  }
+  
+  currentUser = JSON.parse(userStr);
+  return true;
+}
+
+function logout() {
+  fetch(API_BASE + '/api/logout', {
+    headers: getAuthHeaders()
+  }).finally(() => {
+    sessionStorage.removeItem('sessionId');
+    sessionStorage.removeItem('user');
+    window.location.href = '/exam/html/login.html';
+  });
+}
+
+function hasPermission(minLevel) {
+  return ROLES[currentUser.role]?.level >= minLevel;
+}
+
+function updateNavigation() {
+  const role = currentUser.role;
+  
+  document.querySelectorAll('nav button').forEach(btn => {
+    const page = btn.dataset.page;
+    btn.classList.remove('nav-hidden');
+    
+    if (page === 'users' && role !== 'sys_admin') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'questions' && role === 'student') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'exams' && role === 'student') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'results' && role === 'student') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'backup' && role === 'student') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'practices' && role !== 'student') {
+      btn.classList.add('nav-hidden');
+    }
+    if (page === 'favorites' && role !== 'student') {
+      btn.classList.add('nav-hidden');
+    }
+if (page === 'browse' && role !== 'student') {
+      btn.classList.add('nav-hidden');
+    }
+  });
+}
+
+function renderUserInfo() {
+  const header = document.querySelector('header');
+  const existingBar = header.querySelector('.user-info-bar');
+  if (existingBar) existingBar.remove();
+  
+  const userBar = document.createElement('div');
+  userBar.className = 'user-info-bar';
+  userBar.innerHTML = `
+    <span class="user-name">${currentUser.name || currentUser.username}</span>
+    <span class="user-role ${currentUser.role}">${ROLES[currentUser.role].name}</span>
+    <button class="logout-btn" onclick="logout()">退出登录</button>
+  `;
+  header.insertBefore(userBar, header.firstChild.nextSibling);
+}
 
 const questionCache = {
   data: null,
@@ -63,13 +163,16 @@ let cachedQuestions = null;
 let isLoading = false;
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (!checkLogin()) return;
+  renderUserInfo();
   initNavigation();
+  updateNavigation();
   loadDashboard();
   preloadQuestions();
 });
 
 function preloadQuestions() {
-  fetch('/api/questions')
+  fetch(API_BASE + '/api/questions')
     .then(res => res.json())
     .then(data => {
       questionCache.set(data);
@@ -112,15 +215,19 @@ function navigateTo(page, save = true) {
     case 'dashboard': loadDashboard(); break;
     case 'questions': loadQuestions(); break;
     case 'favorites': loadFavorites(); break;
+    case 'browse': loadBrowseQuestions(); break;
     case 'exams': loadExams(); break;
     case 'results': loadResults(); break;
     case 'practice': resetPracticePage(); break;
+    case 'users': loadUsers(); break;
+    case 'practices': loadPractices(); break;
+    case 'backup': loadBackupPage(); break;
   }
 }
 
 async function loadDashboard() {
   try {
-    const res = await fetch('/api/stats');
+    const res = await fetch(API_BASE + '/api/stats');
     const data = await res.json();
     document.getElementById('stat-questions').textContent = data.questionCount;
     document.getElementById('stat-exams').textContent = data.examCount;
@@ -136,7 +243,7 @@ async function loadQuestions() {
   list.innerHTML = '<div class="loading" style="text-align:center;padding:40px;"><div style="font-size:20px;">加载中...</div></div>';
   
   try {
-    const res = await fetch('/api/questions');
+    const res = await fetch(API_BASE + '/api/questions');
     const questions = await res.json();
     
     cachedQuestions = questions;
@@ -273,7 +380,7 @@ function filterByLevel(level) {
 async function deleteQuestion(id) {
   if (!confirm('确定要删除这道题目吗?')) return;
   try {
-    await fetch(`/api/questions/${id}`, { method: 'DELETE' });
+    await fetch(API_BASE + `/api/questions/${id}`, { method: 'DELETE' });
     questionCache.invalidate();
     cachedQuestions = null;
     loadQuestions();
@@ -325,7 +432,9 @@ async function loadFavorites() {
   
   if (!cachedFavorites) {
     try {
-      const res = await fetch('/api/favorites');
+      const res = await fetch(API_BASE + '/api/favorites', {
+        headers: getAuthHeaders()
+      });
       cachedFavorites = await res.json();
     } catch (err) {
       list.innerHTML = '<p class="export-hint">加载失败</p>';
@@ -448,7 +557,7 @@ function updateFavoritePagination() {
 async function deleteExam(id) {
   if (!confirm('确定要删除这场考试吗?')) return;
   try {
-    await fetch(`/api/exams/${id}`, { method: 'DELETE' });
+    await fetch(API_BASE + `/api/exams/${id}`, { method: 'DELETE' });
     loadExams();
     loadDashboard();
   } catch (err) {
@@ -459,7 +568,7 @@ async function deleteExam(id) {
 async function deleteResult(id) {
   if (!confirm('确定要删除这条成绩记录吗?')) return;
   try {
-    await fetch(`/api/results/${id}`, { method: 'DELETE' });
+    await fetch(API_BASE + `/api/results/${id}`, { method: 'DELETE' });
     loadResults();
   } catch (err) {
     alert('删除失败');
@@ -541,7 +650,7 @@ async function saveQuestion(e, id) {
   };
 
   if (id) {
-    await fetch(`/api/questions/${id}`, {
+    await fetch(API_BASE + `/api/questions/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -567,7 +676,7 @@ async function importQuestions(input) {
   formData.append('file', input.files[0]);
 
   try {
-    const res = await fetch('/api/questions/import', {
+    const res = await fetch(API_BASE + '/api/questions/import', {
       method: 'POST',
       body: formData
     });
@@ -586,7 +695,7 @@ async function importQuestions(input) {
 
 async function exportQuestions(format) {
   try {
-    const res = await fetch('/api/questions');
+    const res = await fetch(API_BASE + '/api/questions');
     const questions = await res.json();
     
     if (questions.length === 0) {
@@ -606,7 +715,7 @@ async function exportQuestions(format) {
       }));
       downloadFile(JSON.stringify(jsonData, null, 2), 'questions.json', 'application/json');
     } else if (format === 'excel') {
-      window.location.href = '/api/questions/export/excel';
+      window.location.href = API_BASE + '/api/questions/export/excel';
     }
   } catch (err) {
     alert('导出失败: ' + err.message);
@@ -633,7 +742,7 @@ async function clearAllQuestions() {
     return;
   }
   try {
-    await fetch('/api/questions/clear', { method: 'DELETE' });
+    await fetch(API_BASE + '/api/questions/clear', { method: 'DELETE' });
     questionCache.invalidate();
     cachedQuestions = null;
     loadQuestions();
@@ -646,7 +755,7 @@ async function clearAllQuestions() {
 
 async function loadExams() {
   try {
-    const res = await fetch('/api/exams');
+    const res = await fetch(API_BASE + '/api/exams');
     const exams = await res.json();
     cachedExams = exams;
     
@@ -736,7 +845,7 @@ async function showExamModal() {
   let questions = cachedQuestions;
   
   if (!questions) {
-    questions = await fetch('/api/questions').then(r => r.json());
+    questions = await fetch(API_BASE + '/api/questions').then(r => r.json());
     cachedQuestions = questions;
     questionCache.set(questions);
   }
@@ -827,7 +936,7 @@ async function createExam(e) {
   };
 
   try {
-    await fetch('/api/exams', {
+    await fetch(API_BASE + '/api/exams', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -843,7 +952,7 @@ async function createExam(e) {
 
 async function startExam(examId) {
   try {
-    const res = await fetch(`/api/exams/${examId}`);
+    const res = await fetch(API_BASE + `/api/exams/${examId}`);
     if (!res.ok) throw new Error('考试不存在');
 
     const exam = await res.json();
@@ -1128,7 +1237,7 @@ async function submitExam(e) {
   };
 
   try {
-    const res = await fetch('/api/submit', {
+    const res = await fetch(API_BASE + '/api/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -1273,7 +1382,7 @@ function scrollToResultQuestion(index) {
 
 async function loadResults() {
   try {
-    const res = await fetch('/api/results');
+    const res = await fetch(API_BASE + '/api/results');
     const results = await res.json();
     cachedResults = results;
     
@@ -1369,7 +1478,7 @@ function formatDuration(seconds) {
 
 async function viewResultDetail(resultId) {
   try {
-    const res = await fetch(`/api/results/${resultId}`);
+    const res = await fetch(API_BASE + `/api/results/${resultId}`);
     if (!res.ok) throw new Error('成绩记录不存在');
     const result = await res.json();
 
@@ -1545,7 +1654,7 @@ async function startPractice(level) {
   content.innerHTML = '<div class="loading" style="text-align:center;padding:40px;"><div style="font-size:20px;">正在随机抽取题目...</div></div>';
 
   try {
-    const res = await fetch(`/api/practice/${level}?count=${config.count}`);
+    const res = await fetch(API_BASE + `/api/practice/${level}?count=${config.count}`);
     if (!res.ok) throw new Error('获取题目失败');
     
     const data = await res.json();
@@ -1659,6 +1768,10 @@ async function submitPractice(e, level) {
   const studentId = document.getElementById('studentId').value.trim();
   const duration = initialTime - timeLeft;
 
+  const practiceConfig = { A: { count: 40, duration: 40 }, B: { count: 60, duration: 60 }, C: { count: 90, duration: 90 } };
+  const config = practiceConfig[level];
+  const practiceTitle = `${level}级随机练习 - ${new Date().toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`;
+
   const data = {
     level,
     question_ids: questionIds,
@@ -1669,7 +1782,7 @@ async function submitPractice(e, level) {
   };
 
   try {
-    const res = await fetch('/api/practice/submit', {
+    const res = await fetch(API_BASE + '/api/practice/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -1679,13 +1792,32 @@ async function submitPractice(e, level) {
 
     if (examTimer) clearInterval(examTimer);
 
-    showPracticeResult(result, level);
+    const saveData = {
+      title: practiceTitle,
+      level: level,
+      question_ids: questionIds,
+      duration: config.duration
+    };
+    
+    fetch(API_BASE + '/api/practices', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(saveData)
+    }).then(r => r.json()).then(saveResult => {
+      if (saveResult.id) {
+        result.savedPracticeId = saveResult.id;
+        result.savedPracticeTitle = practiceTitle;
+      }
+      showPracticeResult(result, level, questionIds);
+    }).catch(err => {
+      showPracticeResult(result, level, questionIds);
+    });
   } catch (err) {
     alert('提交失败: ' + err.message);
   }
 }
 
-function showPracticeResult(result, level) {
+function showPracticeResult(result, level, questionIds) {
   const content = document.getElementById('practiceContent');
   const percentage = result.percentage;
   const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
@@ -1701,6 +1833,11 @@ function showPracticeResult(result, level) {
   const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
   const correctCount = result.questionResults ? result.questionResults.filter(q => q.isCorrect).length : 0;
   const totalCount = result.questionResults ? result.questionResults.length : 0;
+
+  const savedInfo = result.savedPracticeId ? 
+    `<div style="background: #d4edda; color: #155724; padding: 10px 15px; border-radius: 8px; margin-top: 10px;">
+      ✓ 练习已保存：「${result.savedPracticeTitle}」可在「练习管理」中再次使用
+    </div>` : '';
 
   let questionsHtml = '';
   if (result.questionResults) {
@@ -1758,6 +1895,7 @@ function showPracticeResult(result, level) {
           <div style="margin-top: 10px; font-size: 14px; opacity: 0.8;">
             <span style="background: ${levelColors[level]}; padding: 2px 10px; border-radius: 4px;">${level}级练习</span>
           </div>
+          ${savedInfo}
         </div>
 
         <div class="result-toolbar" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
@@ -1804,4 +1942,788 @@ function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = String(str);
   return div.innerHTML;
+}
+
+async function loadUsers() {
+  try {
+    const res = await fetch(API_BASE + '/api/users', { headers: getAuthHeaders() });
+    if (!res.ok) {
+      const err = await res.json();
+      if (err.error) {
+        alert(err.error);
+        navigateTo('dashboard');
+        return;
+      }
+    }
+    const users = await res.json();
+    cachedUsers = users;
+    
+    const list = document.getElementById('userList');
+    
+    if (users.length === 0) {
+      list.innerHTML = '<p class="export-hint">暂无用户</p>';
+      return;
+    }
+    
+    list.innerHTML = users.map(u => `
+      <div class="user-item" style="background: #f8f9fa; padding: 15px; border-radius: 8px; border-left: 4px solid ${u.role === 'sys_admin' ? '#e74c3c' : u.role === 'admin' ? '#f39c12' : '#3498db'};">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h3 style="color: #2c3e50; margin-bottom: 5px;">${escapeHtml(u.name || u.username)}</h3>
+            <div style="color: #7f8c8d; font-size: 14px;">
+              <span>用户名: ${escapeHtml(u.username)}</span> |
+              <span class="user-role ${u.role}" style="padding: 2px 8px; border-radius: 4px; font-size: 12px;">${ROLES[u.role].name}</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <button class="btn btn-secondary btn-sm" onclick="editUser(${u.id})">编辑</button>
+            ${u.id !== currentUser.id ? `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">删除</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('加载用户失败:', err);
+  }
+}
+
+async function showUserModal(user = null) {
+  const modal = document.getElementById('modal');
+  const body = document.getElementById('modal-body');
+
+  body.innerHTML = `
+    <h2>${user ? '编辑用户' : '添加用户'}</h2>
+    <form onsubmit="saveUser(event, ${user ? user.id : 'null'})">
+      <div class="form-group">
+        <label>用户名</label>
+        <input type="text" name="username" value="${user?.username || ''}" required ${user ? 'readonly' : ''}>
+      </div>
+      <div class="form-group">
+        <label>密码 ${user ? '(留空则不修改)' : ''}</label>
+        <input type="password" name="password" ${user ? '' : 'required'}>
+      </div>
+      <div class="form-group">
+        <label>姓名</label>
+        <input type="text" name="name" value="${user?.name || ''}">
+      </div>
+      <div class="form-group">
+        <label>角色</label>
+        <select name="role" required>
+          <option value="sys_admin" ${user?.role === 'sys_admin' ? 'selected' : ''}>系统管理员</option>
+          <option value="admin" ${user?.role === 'admin' ? 'selected' : ''}>管理员</option>
+          <option value="student" ${user?.role === 'student' ? 'selected' : ''}>考生</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </form>
+  `;
+
+  modal.style.display = 'block';
+}
+
+async function saveUser(e, userId) {
+  e.preventDefault();
+  const form = e.target;
+  const data = {
+    username: form.username.value.trim(),
+    password: form.password.value,
+    name: form.name.value.trim(),
+    role: form.role.value
+  };
+
+  try {
+    const url = userId ? `${API_BASE}/api/users/${userId}` : `${API_BASE}/api/users`;
+    const res = await fetch(url, {
+      method: userId ? 'PUT' : 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+    if (result.error) {
+      alert(result.error);
+      return;
+    }
+
+    closeModal();
+    loadUsers();
+    alert(result.message);
+  } catch (err) {
+    alert('操作失败: ' + err.message);
+  }
+}
+
+async function editUser(userId) {
+  const user = cachedUsers.find(u => u.id === userId);
+  if (user) {
+    showUserModal(user);
+  }
+}
+
+async function deleteUser(userId) {
+  if (!confirm('确定要删除这个用户吗？')) return;
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/users/${userId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+
+    const result = await res.json();
+    if (result.error) {
+      alert(result.error);
+      return;
+    }
+
+    loadUsers();
+    alert(result.message);
+  } catch (err) {
+    alert('删除失败: ' + err.message);
+  }
+}
+
+async function loadPractices() {
+  try {
+    const res = await fetch(API_BASE + '/api/practices', { headers: getAuthHeaders() });
+    const practices = await res.json();
+    cachedPractices = practices;
+    
+    const list = document.getElementById('practiceList');
+    
+    if (practices.length === 0) {
+      list.innerHTML = '<p class="export-hint">暂无练习，请创建练习</p>';
+      return;
+    }
+    
+    list.innerHTML = practices.map(p => `
+      <div class="practice-item" style="background: #f8f9fa; padding: 15px; border-radius: 8px; border-left: 4px solid ${p.level === 'A' ? '#e74c3c' : p.level === 'B' ? '#f39c12' : '#3498db'};">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h3 style="color: #2c3e50; margin-bottom: 5px;">${escapeHtml(p.title)}</h3>
+            <div style="color: #7f8c8d; font-size: 14px;">
+              <span style="background: ${p.level === 'A' ? '#e74c3c' : p.level === 'B' ? '#f39c12' : '#3498db'}; color: white; padding: 2px 8px; border-radius: 4px;">${p.level}级</span> |
+              <span>时长: ${p.duration}分钟</span> |
+              <span>题目: ${p.question_ids?.length || 0}道</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <button class="btn btn-primary btn-sm" onclick="startSavedPractice(${p.id})">开始练习</button>
+            <button class="btn btn-secondary btn-sm" onclick="editPractice(${p.id})">编辑</button>
+            <button class="btn btn-danger btn-sm" onclick="deletePractice(${p.id})">删除</button>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('加载练习失败:', err);
+  }
+}
+
+async function showPracticeModal(practice = null) {
+  let questions = cachedQuestions;
+  if (!questions) {
+    questions = await fetch(API_BASE + '/api/questions').then(r => r.json());
+    cachedQuestions = questions;
+  }
+
+  const modal = document.getElementById('modal');
+  const body = document.getElementById('modal-body');
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+
+  body.innerHTML = `
+    <h2>${practice ? '编辑练习' : '创建练习'}</h2>
+    <form onsubmit="savePractice(event, ${practice ? practice.id : 'null'})">
+      <div class="form-group">
+        <label>练习标题</label>
+        <input type="text" name="title" value="${practice?.title || ''}" placeholder="例如: A级强化练习" required>
+      </div>
+      <div class="form-group">
+        <label>级别</label>
+        <select name="level" required>
+          <option value="A" ${practice?.level === 'A' ? 'selected' : ''}>A级</option>
+          <option value="B" ${practice?.level === 'B' ? 'selected' : ''}>B级</option>
+          <option value="C" ${practice?.level === 'C' ? 'selected' : ''}>C级</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>时长 (分钟)</label>
+        <input type="number" name="duration" value="${practice?.duration || 60}" min="5" required>
+      </div>
+      <div class="form-group">
+        <label>选择题目</label>
+        <div style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
+          ${questions.filter(q => q.level === (practice?.level || 'C')).map(q => `
+            <div class="checkbox-group" style="margin: 5px 0;">
+              <input type="checkbox" name="questions" value="${q.id}" ${practice?.question_ids?.includes(q.id) ? 'checked' : ''}>
+              <label style="font-size: 13px;">${escapeHtml(q.question.substring(0, 50))}${q.question.length > 50 ? '...' : ''}</label>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </form>
+  `;
+
+  modal.style.display = 'block';
+}
+
+async function savePractice(e, practiceId) {
+  e.preventDefault();
+  const form = e.target;
+  const questionIds = Array.from(form.querySelectorAll('input[name="questions"]:checked')).map(cb => parseInt(cb.value));
+
+  const data = {
+    title: form.title.value.trim(),
+    level: form.level.value,
+    duration: parseInt(form.duration.value),
+    question_ids: questionIds
+  };
+
+  try {
+    const url = practiceId ? `${API_BASE}/api/practices/${practiceId}` : `${API_BASE}/api/practices`;
+    const res = await fetch(url, {
+      method: practiceId ? 'PUT' : 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+    if (result.error) {
+      alert(result.error);
+      return;
+    }
+
+    closeModal();
+    loadPractices();
+    alert(result.message);
+  } catch (err) {
+    alert('操作失败: ' + err.message);
+  }
+}
+
+async function editPractice(practiceId) {
+  const practice = cachedPractices.find(p => p.id === practiceId);
+  if (practice) {
+    showPracticeModal(practice);
+  }
+}
+
+async function deletePractice(practiceId) {
+  if (!confirm('确定要删除这个练习吗？')) return;
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/practices/${practiceId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+
+    const result = await res.json();
+    if (result.error) {
+      alert(result.error);
+      return;
+    }
+
+    loadPractices();
+    alert(result.message);
+  } catch (err) {
+    alert('删除失败: ' + err.message);
+  }
+}
+
+async function startSavedPractice(practiceId) {
+  try {
+    const res = await fetch(`${API_BASE}/api/practices/${practiceId}`, { headers: getAuthHeaders() });
+    const practice = await res.json();
+    
+    if (!practice.questions || practice.questions.length === 0) {
+      alert('该练习中没有题目');
+      return;
+    }
+
+    currentExamId = null;
+    timeLeft = practice.duration * 60;
+    initialTime = practice.duration * 60;
+
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-exam').classList.add('active');
+    document.getElementById('examTitle').textContent = practice.title;
+
+    renderExam({ 
+      title: practice.title, 
+      duration: practice.duration, 
+      questions: practice.questions 
+    });
+    startTimer();
+  } catch (err) {
+    alert('加载练习失败: ' + err.message);
+  }
+}
+
+function loadBackupPage() {
+  const content = document.getElementById('backupContent');
+  const isAdmin = hasPermission(2);
+  const isSysAdmin = hasPermission(3);
+  
+  let html = `
+    <div class="backup-section">
+      <h3>数据备份</h3>
+      <div class="backup-grid">
+        ${isAdmin ? `
+        <div class="backup-btn" onclick="backupQuestions()">
+          <span class="icon">📚</span>
+          <span class="label">备份题库</span>
+        </div>
+        <div class="backup-btn" onclick="backupExams()">
+          <span class="icon">📝</span>
+          <span class="label">备份考试</span>
+        </div>
+        <div class="backup-btn" onclick="backupResults()">
+          <span class="icon">📊</span>
+          <span class="label">备份成绩</span>
+        </div>
+        ` : ''}
+        <div class="backup-btn" onclick="backupPractices()">
+          <span class="icon">✏️</span>
+          <span class="label">备份练习</span>
+        </div>
+        ${isSysAdmin ? `
+        <div class="backup-btn" onclick="backupFull()">
+          <span class="icon">💾</span>
+          <span class="label">完整备份</span>
+        </div>
+        ` : ''}
+      </div>
+    </div>
+    
+    <div class="backup-section restore-section">
+      <h3>数据恢复</h3>
+      <div class="restore-grid">
+        ${isAdmin ? `
+        <label class="restore-btn">
+          <span class="icon">📚</span>
+          <span class="label">恢复题库</span>
+          <input type="file" accept=".json" onchange="restoreQuestions(this)" hidden>
+        </label>
+        <label class="restore-btn">
+          <span class="icon">📝</span>
+          <span class="label">恢复考试</span>
+          <input type="file" accept=".json" onchange="restoreExams(this)" hidden>
+        </label>
+        <label class="restore-btn">
+          <span class="icon">📊</span>
+          <span class="label">恢复成绩</span>
+          <input type="file" accept=".json" onchange="restoreResults(this)" hidden>
+        </label>
+        ` : ''}
+        <label class="restore-btn">
+          <span class="icon">✏️</span>
+          <span class="label">恢复练习</span>
+          <input type="file" accept=".json" onchange="restorePractices(this)" hidden>
+        </label>
+        ${isSysAdmin ? `
+        <label class="restore-btn">
+          <span class="icon">💾</span>
+          <span class="label">完整恢复</span>
+          <input type="file" accept=".json" onchange="restoreFull(this)" hidden>
+        </label>
+        ` : ''}
+      </div>
+      <p style="color: #856404; margin-top: 15px; font-size: 13px;">⚠️ 恢复操作将覆盖现有数据，请谨慎操作</p>
+    </div>
+  `;
+  
+  content.innerHTML = html;
+}
+
+async function backupQuestions() {
+  try {
+    const res = await fetch(`${API_BASE}/api/backup/questions`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const result = await res.json();
+    alert(result.message + `\n备份文件: ${result.file}`);
+  } catch (err) {
+    alert('备份失败: ' + err.message);
+  }
+}
+
+async function backupExams() {
+  try {
+    const res = await fetch(`${API_BASE}/api/backup/exams`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const result = await res.json();
+    alert(result.message + `\n备份文件: ${result.file}`);
+  } catch (err) {
+    alert('备份失败: ' + err.message);
+  }
+}
+
+async function backupResults() {
+  try {
+    const res = await fetch(`${API_BASE}/api/backup/results`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const result = await res.json();
+    alert(result.message + `\n备份文件: ${result.file}`);
+  } catch (err) {
+    alert('备份失败: ' + err.message);
+  }
+}
+
+async function backupPractices() {
+  try {
+    const res = await fetch(`${API_BASE}/api/backup/practices`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const result = await res.json();
+    alert(result.message + `\n备份文件: ${result.file}`);
+  } catch (err) {
+    alert('备份失败: ' + err.message);
+  }
+}
+
+async function backupFull() {
+  try {
+    const res = await fetch(`${API_BASE}/api/backup/full`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const result = await res.json();
+    alert(result.message + `\n备份文件: ${result.file}`);
+  } catch (err) {
+    alert('备份失败: ' + err.message);
+  }
+}
+
+async function restoreQuestions(input) {
+  if (!input.files[0]) return;
+  if (!confirm('确定要恢复题库吗？这将覆盖现有题库数据！')) return;
+  
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/restore/questions`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: formData
+    });
+    const result = await res.json();
+    alert(result.message || result.error);
+    if (result.message) {
+      cachedQuestions = null;
+      loadDashboard();
+    }
+  } catch (err) {
+    alert('恢复失败: ' + err.message);
+  }
+  input.value = '';
+}
+
+async function restoreExams(input) {
+  if (!input.files[0]) return;
+  if (!confirm('确定要恢复考试吗？这将覆盖现有考试数据！')) return;
+  
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/restore/exams`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: formData
+    });
+    const result = await res.json();
+    alert(result.message || result.error);
+    if (result.message) {
+      cachedExams = null;
+      loadDashboard();
+    }
+  } catch (err) {
+    alert('恢复失败: ' + err.message);
+  }
+  input.value = '';
+}
+
+async function restoreResults(input) {
+  if (!input.files[0]) return;
+  if (!confirm('确定要恢复成绩吗？这将覆盖现有成绩数据！')) return;
+  
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/restore/results`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: formData
+    });
+    const result = await res.json();
+    alert(result.message || result.error);
+    if (result.message) {
+      cachedResults = null;
+      loadDashboard();
+    }
+  } catch (err) {
+    alert('恢复失败: ' + err.message);
+  }
+  input.value = '';
+}
+
+async function restorePractices(input) {
+  if (!input.files[0]) return;
+  if (!confirm('确定要恢复练习吗？这将覆盖现有练习数据！')) return;
+  
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/restore/practices`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: formData
+    });
+    const result = await res.json();
+    alert(result.message || result.error);
+    if (result.message) {
+      cachedPractices = null;
+      loadDashboard();
+    }
+  } catch (err) {
+    alert('恢复失败: ' + err.message);
+  }
+  input.value = '';
+}
+
+async function restoreFull(input) {
+  if (!input.files[0]) return;
+  if (!confirm('⚠️ 危险操作！\n\n确定要完整恢复吗？这将覆盖所有数据（题库、考试、成绩、用户、练习）！\n此操作不可撤销！')) return;
+  
+  const formData = new FormData();
+  formData.append('file', input.files[0]);
+  
+  try {
+    const res = await fetch(`${API_BASE}/api/restore/full`, {
+      method: 'POST',
+      headers: { 'x-session-id': sessionId },
+      body: formData
+    });
+    const result = await res.json();
+    alert(result.message || result.error);
+    if (result.message) {
+      cachedQuestions = null;
+      cachedExams = null;
+      cachedResults = null;
+      cachedPractices = null;
+      loadDashboard();
+    }
+  } catch (err) {
+    alert('恢复失败: ' + err.message);
+  }
+  input.value = '';
+}
+
+let currentBrowseLevelFilter = '';
+let cachedBrowseQuestions = null;
+
+async function loadBrowseQuestions() {
+  const list = document.getElementById('browseList');
+  list.innerHTML = '<div class="loading" style="text-align:center;padding:40px;"><div style="font-size:20px;">加载中...</div></div>';
+  
+  try {
+    if (!cachedBrowseQuestions) {
+      const res = await fetch(API_BASE + '/api/questions', {
+        headers: getAuthHeaders()
+      });
+      cachedBrowseQuestions = await res.json();
+    }
+    
+    const questions = cachedBrowseQuestions;
+    renderBrowseQuestionList(questions);
+  } catch (err) {
+    console.error('加载题库失败:', err);
+    list.innerHTML = '<p class="export-hint">加载失败，请刷新重试</p>';
+  }
+}
+
+function renderBrowseQuestionList(questions) {
+  const list = document.getElementById('browseList');
+  const typeMap = { single: '单选题', multiple: '多选题', truefalse: '判断题', fill: '填空题' };
+  const levelColors = { A: '#e74c3c', B: '#f39c12', C: '#3498db' };
+  const levelMap = { A: 'A级', B: 'B级', C: 'C级' };
+
+  let filteredQuestions = questions;
+  if (currentBrowseLevelFilter) {
+    filteredQuestions = questions.filter(q => q.level === currentBrowseLevelFilter);
+  }
+
+  const levelStats = { A: 0, B: 0, C: 0 };
+  questions.forEach(q => {
+    if (levelStats[q.level] !== undefined) levelStats[q.level]++;
+  });
+
+  document.getElementById('browse-count-all').textContent = questions.length;
+  document.getElementById('browse-count-A').textContent = levelStats.A;
+  document.getElementById('browse-count-B').textContent = levelStats.B;
+  document.getElementById('browse-count-C').textContent = levelStats.C;
+
+  document.querySelectorAll('#browseLevelTabs .level-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.level === currentBrowseLevelFilter);
+  });
+
+  if (filteredQuestions.length === 0) {
+    list.innerHTML = '<p class="export-hint">暂无题目</p>';
+    document.getElementById('browsePaginationBar').style.display = 'none';
+    return;
+  }
+
+  const pageSize = 30;
+  const totalPages = Math.ceil(filteredQuestions.length / pageSize);
+  window.browseTotalPages = totalPages;
+  if (window.browseCurrentPage > totalPages) window.browseCurrentPage = 1;
+
+  function updatePagination() {
+    const paginationBar = document.getElementById('browsePaginationBar');
+    const pageInfo = document.getElementById('browsePageInfo');
+    const totalCount = document.getElementById('browseTotalCount');
+    const prevBtn = document.getElementById('browsePrevPage');
+    const nextBtn = document.getElementById('browseNextPage');
+    const pageInput = document.getElementById('browsePageInput');
+    
+    if (totalPages > 1) {
+      paginationBar.style.display = 'flex';
+      pageInfo.textContent = `第 ${window.browseCurrentPage} / ${totalPages} 页`;
+      totalCount.textContent = `共 ${filteredQuestions.length} 道题`;
+      prevBtn.disabled = window.browseCurrentPage === 1;
+      nextBtn.disabled = window.browseCurrentPage === totalPages;
+      if (pageInput) pageInput.max = totalPages;
+    } else {
+      paginationBar.style.display = 'none';
+    }
+  }
+
+  function renderPage(page) {
+    const start = (page - 1) * pageSize;
+    const end = start + pageSize;
+    const pageQuestions = filteredQuestions.slice(start, end);
+
+    list.innerHTML = pageQuestions.map(q => `
+      <div class="browse-item" id="browse-${q.id}" style="background:#fff;border-radius:8px;padding:20px;margin-bottom:15px;box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div style="flex:1;">
+            <div class="question-meta" style="margin-bottom:10px;">
+              <span style="background:${levelColors[q.level]||'#3498db'};color:white;padding:3px 10px;border-radius:4px;font-size:12px;font-weight:bold;">${levelMap[q.level]||'C级'}</span>
+              <span style="color:#7f8c8d;font-size:13px;">题号: ${q.question_no||'-'}</span>
+              <span style="color:#7f8c8d;font-size:13px;">题型: ${typeMap[q.type]||q.type}</span>
+              <span style="color:#7f8c8d;font-size:13px;">分值: ${q.score}分</span>
+            </div>
+            <h3 style="color:#2c3e50;font-size:16px;line-height:1.6;margin:0;">${escapeHtml(q.question)}</h3>
+            ${q.options ? `<div style="margin-top:12px;color:#555;font-size:14px;">${formatBrowseOptions(q.options)}</div>` : ''}
+            <div style="margin-top:15px;padding:10px;background:#f8f9fa;border-radius:6px;display:flex;align-items:center;gap:10px;">
+              <span style="color:#27ae60;font-weight:bold;">答案:</span>
+              <span style="color:#2c3e50;font-size:15px;">${escapeHtml(q.answer)}</span>
+            </div>
+          </div>
+          <button class="favorite-btn ${q.is_favorite ? 'favorited' : ''}" onclick="toggleBrowseFavorite(${q.id}, this)" style="margin-left:15px;flex-shrink:0;">
+            ${q.is_favorite ? '★ 已收藏' : '☆ 收藏'}
+          </button>
+        </div>
+      </div>
+    `).join('');
+
+    updatePagination();
+  }
+
+  window.goToBrowsePage = function(page) {
+    if (page < 1 || page > totalPages) return;
+    window.browseCurrentPage = page;
+    renderPage(window.browseCurrentPage);
+    document.querySelector('.browse-content').scrollTop = 0;
+  };
+
+  window.goToBrowsePageInput = function() {
+    const input = document.getElementById('browsePageInput');
+    const page = parseInt(input.value);
+    if (page && page >= 1 && page <= totalPages) {
+      goToBrowsePage(page);
+      input.value = window.browseCurrentPage;
+    } else {
+      input.value = window.browseCurrentPage;
+    }
+  };
+
+  renderPage(window.browseCurrentPage);
+}
+
+function formatBrowseOptions(options) {
+  try {
+    const opts = typeof options === 'string' ? JSON.parse(options) : options;
+    if (typeof opts === 'object' && !Array.isArray(opts)) {
+      return Object.entries(opts).map(([key, val]) => 
+        `<div style="padding:6px 0;">${key}. ${escapeHtml(val)}</div>`
+      ).join('');
+    }
+    if (Array.isArray(opts)) {
+      return opts.map((val, i) => 
+        `<div style="padding:6px 0;">${String.fromCharCode(65 + i)}. ${escapeHtml(val)}</div>`
+      ).join('');
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function filterBrowseByLevel(level) {
+  if (currentBrowseLevelFilter === level) {
+    currentBrowseLevelFilter = '';
+  } else {
+    currentBrowseLevelFilter = level;
+  }
+  
+  window.browseCurrentPage = 1;
+  
+  if (cachedBrowseQuestions) {
+    renderBrowseQuestionList(cachedBrowseQuestions);
+  }
+}
+
+async function toggleBrowseFavorite(id, btn) {
+  try {
+    const res = await fetch(API_BASE + `/api/questions/${id}/favorite`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json();
+    
+    if (data.error) {
+      alert(data.error);
+      return;
+    }
+    
+    if (btn) {
+      if (data.is_favorite === 1) {
+        btn.classList.add('favorited');
+        btn.textContent = '★ 已收藏';
+      } else {
+        btn.classList.remove('favorited');
+        btn.textContent = '☆ 收藏';
+      }
+    }
+    
+    if (cachedBrowseQuestions) {
+      const q = cachedBrowseQuestions.find(q => q.id === id);
+      if (q) q.is_favorite = data.is_favorite;
+    }
+    
+    cachedFavorites = null;
+  } catch (err) {
+    alert('操作失败: ' + err.message);
+  }
 }

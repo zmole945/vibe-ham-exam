@@ -4,17 +4,88 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const initSqlJs = require('sql.js');
+const crypto = require('crypto');
 
 const app = express();
 const PORT = 3000;
+const BASE_PATH = '/exam';
 
 const DATA_DIR = path.join(__dirname, '../data');
 const DB_FILE = path.join(DATA_DIR, 'exam.db');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
 let db = null;
 let SQL = null;
+
+// Session管理 (内存存储)
+const sessions = {};
+const SESSION_EXPIRE_TIME = 24 * 60 * 60 * 1000; // 24小时
+
+// 权限角色定义
+const ROLES = {
+  sys_admin: { name: '系统管理员', level: 3 },
+  admin: { name: '管理员', level: 2 },
+  student: { name: '考生', level: 1 }
+};
+
+// 简单密码加密
+function hashPassword(password) {
+  return crypto.createHash('sha256').update(password).digest('hex');
+}
+
+// Session管理函数
+function createSession(userId, username, role) {
+  const sessionId = crypto.randomBytes(32).toString('hex');
+  sessions[sessionId] = {
+    userId,
+    username,
+    role,
+    createdAt: Date.now()
+  };
+  return sessionId;
+}
+
+function getSession(sessionId) {
+  const session = sessions[sessionId];
+  if (!session) return null;
+  if (Date.now() - session.createdAt > SESSION_EXPIRE_TIME) {
+    delete sessions[sessionId];
+    return null;
+  }
+  return session;
+}
+
+function deleteSession(sessionId) {
+  delete sessions[sessionId];
+}
+
+// 权限检查中间件
+function requireAuth(req, res, next) {
+  const sessionId = req.headers['x-session-id'] || req.query.sessionId;
+  const session = getSession(sessionId);
+  if (!session) {
+    return res.status(401).json({ error: '未登录或session已过期' });
+  }
+  req.session = session;
+  next();
+}
+
+function requireRole(minLevel) {
+  return (req, res, next) => {
+    const session = req.session;
+    if (!session) {
+      return res.status(401).json({ error: '未登录' });
+    }
+    const roleLevel = ROLES[session.role]?.level || 0;
+    if (roleLevel < minLevel) {
+      return res.status(403).json({ error: '权限不足' });
+    }
+    next();
+  };
+}
 
 async function initDatabase() {
   SQL = await initSqlJs();
@@ -78,6 +149,7 @@ async function initDatabase() {
       exam_id INTEGER,
       student_name TEXT NOT NULL,
       student_id TEXT,
+      user_id INTEGER,
       score INTEGER,
       total_score INTEGER,
       duration INTEGER,
@@ -87,6 +159,60 @@ async function initDatabase() {
   `);
 
   try { db.run("ALTER TABLE results ADD COLUMN duration INTEGER"); } catch (e) {}
+  try { db.run("ALTER TABLE results ADD COLUMN user_id INTEGER"); } catch (e) {}
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'student',
+      name TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS practices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      level TEXT DEFAULT 'C',
+      question_ids TEXT,
+      duration INTEGER DEFAULT 60,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS practice_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      practice_id INTEGER,
+      user_id INTEGER,
+      score INTEGER,
+      total_score INTEGER,
+      duration INTEGER,
+      answers TEXT,
+      submitted_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS user_favorites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      question_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(user_id, question_id)
+    )
+  `);
+
+  const adminExists = db.exec("SELECT id FROM users WHERE username = 'admin'");
+  if (adminExists.length === 0 || adminExists[0].values.length === 0) {
+    db.run("INSERT INTO users (username, password, role, name) VALUES (?, ?, ?, ?)",
+      ['admin', hashPassword('admin'), 'sys_admin', '系统管理员']);
+    console.log('默认管理员账号已创建: admin/admin');
+  }
 
   saveDb();
 }
@@ -106,12 +232,502 @@ function generateId(table) {
 }
 
 app.use(express.json());
-app.use(express.static(path.join(__dirname, '../public')));
+app.use(BASE_PATH, express.static(path.join(__dirname, '../public')));
 
 if (!fs.existsSync('uploads')) fs.mkdirSync('uploads');
 const upload = multer({ dest: 'uploads/' });
 
-app.get('/api/questions', (req, res) => {
+app.post(BASE_PATH + '/api/login', (req, res) => {
+  const { username, password } = req.body;
+  
+  if (!username || !password) {
+    return res.status(400).json({ error: '用户名和密码不能为空' });
+  }
+  
+  const result = db.exec("SELECT * FROM users WHERE username = ?", [username]);
+  const users = resultToObjects(result);
+  
+  if (users.length === 0) {
+    return res.status(401).json({ error: '用户名不存在' });
+  }
+  
+  const user = users[0];
+  if (user.password !== hashPassword(password)) {
+    return res.status(401).json({ error: '密码错误' });
+  }
+  
+  const sessionId = createSession(user.id, user.username, user.role);
+  
+  res.json({
+    sessionId,
+    user: {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      name: user.name || user.username
+    }
+  });
+});
+
+app.post(BASE_PATH + '/api/logout', (req, res) => {
+  const sessionId = req.headers['x-session-id'] || req.query.sessionId;
+  if (sessionId) {
+    deleteSession(sessionId);
+  }
+  res.json({ message: '已退出登录' });
+});
+
+app.get(BASE_PATH + '/api/me', requireAuth, (req, res) => {
+  const result = db.exec("SELECT id, username, role, name, created_at FROM users WHERE id = ?", [req.session.userId]);
+  const users = resultToObjects(result);
+  if (users.length === 0) {
+    return res.status(404).json({ error: '用户不存在' });
+  }
+  res.json(users[0]);
+});
+
+app.get(BASE_PATH + '/api/users', requireAuth, requireRole(3), (req, res) => {
+  const result = db.exec("SELECT id, username, role, name, created_at FROM users ORDER BY id");
+  res.json(resultToObjects(result));
+});
+
+app.post(BASE_PATH + '/api/users', requireAuth, requireRole(3), (req, res) => {
+  const { username, password, role, name } = req.body;
+  
+  if (!username || !password || !role) {
+    return res.status(400).json({ error: '用户名、密码和角色不能为空' });
+  }
+  
+  if (!ROLES[role]) {
+    return res.status(400).json({ error: '无效的角色类型' });
+  }
+  
+  const existing = db.exec("SELECT id FROM users WHERE username = ?", [username]);
+  if (existing.length > 0 && existing[0].values.length > 0) {
+    return res.status(400).json({ error: '用户名已存在' });
+  }
+  
+  const id = generateId('users');
+  db.run("INSERT INTO users (id, username, password, role, name) VALUES (?, ?, ?, ?, ?)",
+    [id, username, hashPassword(password), role, name || username]);
+  saveDb();
+  
+  res.json({ id, message: '用户创建成功' });
+});
+
+app.put(BASE_PATH + '/api/users/:id', requireAuth, requireRole(3), (req, res) => {
+  const userId = parseInt(req.params.id);
+  const { username, password, role, name } = req.body;
+  
+  const existing = db.exec("SELECT * FROM users WHERE id = ?", [userId]);
+  if (existing.length === 0 || existing[0].values.length === 0) {
+    return res.status(404).json({ error: '用户不存在' });
+  }
+  
+  if (role && !ROLES[role]) {
+    return res.status(400).json({ error: '无效的角色类型' });
+  }
+  
+  if (username) {
+    const dupCheck = db.exec("SELECT id FROM users WHERE username = ? AND id != ?", [username, userId]);
+    if (dupCheck.length > 0 && dupCheck[0].values.length > 0) {
+      return res.status(400).json({ error: '用户名已存在' });
+    }
+  }
+  
+  const user = resultToObjects(existing)[0];
+  const newUsername = username || user.username;
+  const newPassword = password ? hashPassword(password) : user.password;
+  const newRole = role || user.role;
+  const newName = name || user.name;
+  
+  db.run("UPDATE users SET username = ?, password = ?, role = ?, name = ? WHERE id = ?",
+    [newUsername, newPassword, newRole, newName, userId]);
+  saveDb();
+  
+  res.json({ message: '用户更新成功' });
+});
+
+app.delete(BASE_PATH + '/api/users/:id', requireAuth, requireRole(3), (req, res) => {
+  const userId = parseInt(req.params.id);
+  
+  if (userId === req.session.userId) {
+    return res.status(400).json({ error: '不能删除当前登录的用户' });
+  }
+  
+  db.run("DELETE FROM users WHERE id = ?", [userId]);
+  saveDb();
+  res.json({ message: '用户删除成功' });
+});
+
+app.get(BASE_PATH + '/api/practices', requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  const role = req.session.role;
+  
+  let query = "SELECT * FROM practices";
+  if (role === 'student') {
+    query += " WHERE user_id = ?";
+  }
+  query += " ORDER BY created_at DESC";
+  
+  const result = role === 'student' ? db.exec(query, [userId]) : db.exec(query);
+  const practices = resultToObjects(result);
+  
+  practices.forEach(p => {
+    if (p.question_ids) {
+      p.question_ids = JSON.parse(p.question_ids);
+    }
+  });
+  
+  res.json(practices);
+});
+
+app.post(BASE_PATH + '/api/practices', requireAuth, (req, res) => {
+  const { title, level, question_ids, duration } = req.body;
+  const userId = req.session.userId;
+  
+  if (!title) {
+    return res.status(400).json({ error: '练习标题不能为空' });
+  }
+  
+  const id = generateId('practices');
+  const qIdsStr = question_ids ? JSON.stringify(question_ids) : null;
+  
+  db.run("INSERT INTO practices (id, user_id, title, level, question_ids, duration) VALUES (?, ?, ?, ?, ?, ?)",
+    [id, userId, title, level || 'C', qIdsStr, duration || 60]);
+  saveDb();
+  
+  res.json({ id, message: '练习创建成功' });
+});
+
+app.put(BASE_PATH + '/api/practices/:id', requireAuth, (req, res) => {
+  const practiceId = parseInt(req.params.id);
+  const { title, level, question_ids, duration } = req.body;
+  const userId = req.session.userId;
+  const role = req.session.role;
+  
+  const existing = db.exec("SELECT * FROM practices WHERE id = ?", [practiceId]);
+  if (existing.length === 0 || existing[0].values.length === 0) {
+    return res.status(404).json({ error: '练习不存在' });
+  }
+  
+  const practice = resultToObjects(existing)[0];
+  if (role === 'student' && practice.user_id !== userId) {
+    return res.status(403).json({ error: '无权修改此练习' });
+  }
+  
+  const qIdsStr = question_ids ? JSON.stringify(question_ids) : practice.question_ids;
+  
+  db.run("UPDATE practices SET title = ?, level = ?, question_ids = ?, duration = ? WHERE id = ?",
+    [title || practice.title, level || practice.level, qIdsStr, duration || practice.duration, practiceId]);
+  saveDb();
+  
+  res.json({ message: '练习更新成功' });
+});
+
+app.delete(BASE_PATH + '/api/practices/:id', requireAuth, (req, res) => {
+  const practiceId = parseInt(req.params.id);
+  const userId = req.session.userId;
+  const role = req.session.role;
+  
+  const existing = db.exec("SELECT * FROM practices WHERE id = ?", [practiceId]);
+  if (existing.length === 0 || existing[0].values.length === 0) {
+    return res.status(404).json({ error: '练习不存在' });
+  }
+  
+  const practice = resultToObjects(existing)[0];
+  if (role === 'student' && practice.user_id !== userId) {
+    return res.status(403).json({ error: '无权删除此练习' });
+  }
+  
+  db.run("DELETE FROM practices WHERE id = ?", [practiceId]);
+  db.run("DELETE FROM practice_results WHERE practice_id = ?", [practiceId]);
+  saveDb();
+  
+  res.json({ message: '练习删除成功' });
+});
+
+app.get(BASE_PATH + '/api/practices/:id', requireAuth, (req, res) => {
+  const practiceId = parseInt(req.params.id);
+  
+  const result = db.exec("SELECT * FROM practices WHERE id = ?", [practiceId]);
+  const practices = resultToObjects(result);
+  
+  if (practices.length === 0) {
+    return res.status(404).json({ error: '练习不存在' });
+  }
+  
+  const practice = practices[0];
+  if (practice.question_ids) {
+    practice.question_ids = JSON.parse(practice.question_ids);
+    
+    if (practice.question_ids.length > 0) {
+      const placeholders = practice.question_ids.map(() => '?').join(',');
+      const qResult = db.exec(`SELECT * FROM questions WHERE id IN (${placeholders})`, practice.question_ids);
+      practice.questions = resultToObjects(qResult);
+      practice.questions.forEach(q => {
+        if (q.options) {
+          try {
+            q.options = JSON.parse(q.options);
+          } catch (e) {
+            const opts = {};
+            const lines = q.options.split('\n');
+            lines.forEach(line => {
+              const match = line.match(/^([A-D])\.\s*(.+)$/);
+              if (match) opts[match[1]] = match[2].trim();
+            });
+            q.options = Object.keys(opts).length > 0 ? opts : null;
+          }
+        }
+      });
+    }
+  }
+  
+  res.json(practice);
+});
+
+app.post(BASE_PATH + '/api/backup/questions', requireAuth, requireRole(2), (req, res) => {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(BACKUP_DIR, `questions_${timestamp}.json`);
+  
+  const result = db.exec("SELECT * FROM questions");
+  const questions = resultToObjects(result);
+  
+  fs.writeFileSync(backupFile, JSON.stringify(questions, null, 2));
+  res.json({ message: '题库备份成功', file: backupFile, count: questions.length });
+});
+
+app.post(BASE_PATH + '/api/backup/exams', requireAuth, requireRole(2), (req, res) => {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(BACKUP_DIR, `exams_${timestamp}.json`);
+  
+  const examsResult = db.exec("SELECT * FROM exams");
+  const exams = resultToObjects(examsResult);
+  const eqResult = db.exec("SELECT * FROM exam_questions");
+  const examQuestions = resultToObjects(eqResult);
+  
+  fs.writeFileSync(backupFile, JSON.stringify({ exams, examQuestions }, null, 2));
+  res.json({ message: '考试备份成功', file: backupFile, count: exams.length });
+});
+
+app.post(BASE_PATH + '/api/backup/results', requireAuth, requireRole(2), (req, res) => {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(BACKUP_DIR, `results_${timestamp}.json`);
+  
+  const result = db.exec("SELECT * FROM results");
+  const results = resultToObjects(result);
+  
+  fs.writeFileSync(backupFile, JSON.stringify(results, null, 2));
+  res.json({ message: '成绩备份成功', file: backupFile, count: results.length });
+});
+
+app.post(BASE_PATH + '/api/backup/practices', requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  const role = req.session.role;
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(BACKUP_DIR, `practices_${userId}_${timestamp}.json`);
+  
+  let query = "SELECT * FROM practices";
+  let params = [];
+  if (role === 'student') {
+    query += " WHERE user_id = ?";
+    params = [userId];
+  }
+  
+  const result = db.exec(query, params.length > 0 ? params : []);
+  const practices = resultToObjects(result);
+  
+  fs.writeFileSync(backupFile, JSON.stringify(practices, null, 2));
+  res.json({ message: '练习备份成功', file: backupFile, count: practices.length });
+});
+
+app.post(BASE_PATH + '/api/backup/full', requireAuth, requireRole(3), (req, res) => {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(BACKUP_DIR, `full_backup_${timestamp}.json`);
+  
+  const fullBackup = {
+    timestamp: new Date().toISOString(),
+    questions: resultToObjects(db.exec("SELECT * FROM questions")),
+    exams: resultToObjects(db.exec("SELECT * FROM exams")),
+    exam_questions: resultToObjects(db.exec("SELECT * FROM exam_questions")),
+    results: resultToObjects(db.exec("SELECT * FROM results")),
+    users: resultToObjects(db.exec("SELECT id, username, role, name, created_at FROM users")),
+    practices: resultToObjects(db.exec("SELECT * FROM practices")),
+    practice_results: resultToObjects(db.exec("SELECT * FROM practice_results"))
+  };
+  
+  fs.writeFileSync(backupFile, JSON.stringify(fullBackup, null, 2));
+  res.json({ message: '完整备份成功', file: backupFile });
+});
+
+app.get(BASE_PATH + '/api/backups', requireAuth, requireRole(2), (req, res) => {
+  const files = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.json')).sort().reverse();
+  res.json(files.map(f => ({
+    name: f,
+    path: path.join(BACKUP_DIR, f),
+    size: fs.statSync(path.join(BACKUP_DIR, f)).size,
+    created: fs.statSync(path.join(BACKUP_DIR, f)).mtime
+  })));
+});
+
+app.post(BASE_PATH + '/api/restore/questions', requireAuth, requireRole(2), upload.single('file'), (req, res) => {
+  try {
+    const data = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+    
+    db.run("DELETE FROM questions");
+    db.run("DELETE FROM exam_questions");
+    
+    data.forEach(q => {
+      db.run("INSERT INTO questions (id, question_no, type, question, options, answer, score, level, sort_order, is_favorite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [q.id, q.question_no, q.type, q.question, q.options, q.answer, q.score, q.level, q.sort_order || 0, q.is_favorite || 0]);
+    });
+    
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: '题库恢复成功', count: data.length });
+  } catch (err) {
+    res.status(500).json({ error: '恢复失败: ' + err.message });
+  }
+});
+
+app.post(BASE_PATH + '/api/restore/exams', requireAuth, requireRole(2), upload.single('file'), (req, res) => {
+  try {
+    const data = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+    
+    db.run("DELETE FROM exams");
+    db.run("DELETE FROM exam_questions");
+    
+    data.exams.forEach(e => {
+      db.run("INSERT INTO exams (id, title, duration, total_score, created_at) VALUES (?, ?, ?, ?, ?)",
+        [e.id, e.title, e.duration, e.total_score, e.created_at]);
+    });
+    
+    data.examQuestions.forEach(eq => {
+      db.run("INSERT INTO exam_questions (id, exam_id, question_id) VALUES (?, ?, ?)",
+        [eq.id, eq.exam_id, eq.question_id]);
+    });
+    
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: '考试恢复成功', count: data.exams.length });
+  } catch (err) {
+    res.status(500).json({ error: '恢复失败: ' + err.message });
+  }
+});
+
+app.post(BASE_PATH + '/api/restore/results', requireAuth, requireRole(2), upload.single('file'), (req, res) => {
+  try {
+    const data = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+    
+    db.run("DELETE FROM results");
+    
+    data.forEach(r => {
+      db.run("INSERT INTO results (id, exam_id, student_name, student_id, user_id, score, total_score, duration, answers, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [r.id, r.exam_id, r.student_name, r.student_id, r.user_id, r.score, r.total_score, r.duration, r.answers, r.submitted_at]);
+    });
+    
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: '成绩恢复成功', count: data.length });
+  } catch (err) {
+    res.status(500).json({ error: '恢复失败: ' + err.message });
+  }
+});
+
+app.post(BASE_PATH + '/api/restore/practices', requireAuth, upload.single('file'), (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const role = req.session.role;
+    const data = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+    
+    if (role === 'student') {
+      db.run("DELETE FROM practices WHERE user_id = ?", [userId]);
+      data.forEach(p => {
+        const id = generateId('practices');
+        db.run("INSERT INTO practices (id, user_id, title, level, question_ids, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [id, userId, p.title, p.level, p.question_ids, p.duration, p.created_at]);
+      });
+    } else {
+      db.run("DELETE FROM practices");
+      data.forEach(p => {
+        db.run("INSERT INTO practices (id, user_id, title, level, question_ids, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [p.id, p.user_id, p.title, p.level, p.question_ids, p.duration, p.created_at]);
+      });
+    }
+    
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: '练习恢复成功', count: data.length });
+  } catch (err) {
+    res.status(500).json({ error: '恢复失败: ' + err.message });
+  }
+});
+
+app.post(BASE_PATH + '/api/restore/full', requireAuth, requireRole(3), upload.single('file'), (req, res) => {
+  try {
+    const data = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+    
+    if (data.questions) {
+      db.run("DELETE FROM questions");
+      data.questions.forEach(q => {
+        db.run("INSERT INTO questions (id, question_no, type, question, options, answer, score, level, sort_order, is_favorite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [q.id, q.question_no, q.type, q.question, q.options, q.answer, q.score, q.level, q.sort_order || 0, q.is_favorite || 0]);
+      });
+    }
+    
+    if (data.exams) {
+      db.run("DELETE FROM exams");
+      data.exams.forEach(e => {
+        db.run("INSERT INTO exams (id, title, duration, total_score, created_at) VALUES (?, ?, ?, ?, ?)",
+          [e.id, e.title, e.duration, e.total_score, e.created_at]);
+      });
+    }
+    
+    if (data.exam_questions) {
+      db.run("DELETE FROM exam_questions");
+      data.exam_questions.forEach(eq => {
+        db.run("INSERT INTO exam_questions (id, exam_id, question_id) VALUES (?, ?, ?)",
+          [eq.id, eq.exam_id, eq.question_id]);
+      });
+    }
+    
+    if (data.results) {
+      db.run("DELETE FROM results");
+      data.results.forEach(r => {
+        db.run("INSERT INTO results (id, exam_id, student_name, student_id, user_id, score, total_score, duration, answers, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [r.id, r.exam_id, r.student_name, r.student_id, r.user_id, r.score, r.total_score, r.duration, r.answers, r.submitted_at]);
+      });
+    }
+    
+    if (data.practices) {
+      db.run("DELETE FROM practices");
+      data.practices.forEach(p => {
+        db.run("INSERT INTO practices (id, user_id, title, level, question_ids, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [p.id, p.user_id, p.title, p.level, p.question_ids, p.duration, p.created_at]);
+      });
+    }
+    
+    if (data.practice_results) {
+      db.run("DELETE FROM practice_results");
+      data.practice_results.forEach(pr => {
+        db.run("INSERT INTO practice_results (id, practice_id, user_id, score, total_score, duration, answers, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          [pr.id, pr.practice_id, pr.user_id, pr.score, pr.total_score, pr.duration, pr.answers, pr.submitted_at]);
+      });
+    }
+    
+    saveDb();
+    fs.unlinkSync(req.file.path);
+    res.json({ message: '完整恢复成功' });
+  } catch (err) {
+    res.status(500).json({ error: '恢复失败: ' + err.message });
+  }
+});
+
+app.get(BASE_PATH + '/api/questions', (req, res) => {
+  const sessionId = req.headers['x-session-id'] || req.query.sessionId;
+  const session = getSession(sessionId);
+  const userId = session ? session.userId : null;
+  
   let query = 'SELECT * FROM questions';
   if (req.query.level) {
     const level = req.query.level;
@@ -121,7 +737,16 @@ app.get('/api/questions', (req, res) => {
   query += ' ORDER BY sort_order ASC';
   const result = db.exec(query);
   const questions = resultToObjects(result);
+  
+  let userFavorites = [];
+  if (userId) {
+    const favResult = db.exec('SELECT question_id FROM user_favorites WHERE user_id = ?', [userId]);
+    userFavorites = favResult.length > 0 ? favResult[0].values.map(v => v[0]) : [];
+  }
+  
   questions.forEach(q => {
+    q.is_favorite = userId ? (userFavorites.includes(q.id) ? 1 : 0) : (q.is_favorite || 0);
+    
     if (q.level === 'A级') q.level = 'A';
     else if (q.level === 'B级') q.level = 'B';
     else if (q.level === 'C级') q.level = 'C';
@@ -145,7 +770,7 @@ app.get('/api/questions', (req, res) => {
   res.json(questions);
 });
 
-app.delete('/api/questions/clear', (req, res) => {
+app.delete(BASE_PATH + '/api/questions/clear', (req, res) => {
   try {
     db.run('DELETE FROM questions');
     db.run('DELETE FROM exam_questions');
@@ -156,7 +781,7 @@ app.delete('/api/questions/clear', (req, res) => {
   }
 });
 
-app.delete('/api/questions/:id', (req, res) => {
+app.delete(BASE_PATH + '/api/questions/:id', (req, res) => {
   const id = parseInt(req.params.id);
   if (isNaN(id)) {
     return res.status(400).json({ error: '无效的题目ID' });
@@ -167,35 +792,49 @@ app.delete('/api/questions/:id', (req, res) => {
   res.json({ message: '题目删除成功' });
 });
 
-app.post('/api/questions/:id/favorite', (req, res) => {
-  const id = parseInt(req.params.id);
-  if (isNaN(id)) {
+app.post(BASE_PATH + '/api/questions/:id/favorite', requireAuth, (req, res) => {
+  const questionId = parseInt(req.params.id);
+  const userId = req.session.userId;
+  
+  if (isNaN(questionId)) {
     return res.status(400).json({ error: '无效的题目ID' });
   }
   
-  const result = db.exec('SELECT is_favorite FROM questions WHERE id = ?', [id]);
-  if (result.length === 0 || result[0].values.length === 0) {
+  const qCheck = db.exec('SELECT id FROM questions WHERE id = ?', [questionId]);
+  if (qCheck.length === 0 || qCheck[0].values.length === 0) {
     return res.status(404).json({ error: '题目不存在' });
   }
   
-  const currentFavorite = result[0].values[0][0] || 0;
-  const newFavorite = currentFavorite === 1 ? 0 : 1;
+  const favCheck = db.exec('SELECT id FROM user_favorites WHERE user_id = ? AND question_id = ?', [userId, questionId]);
+  const isFavorited = favCheck.length > 0 && favCheck[0].values.length > 0;
   
-  db.run('UPDATE questions SET is_favorite = ? WHERE id = ?', [newFavorite, id]);
-  saveDb();
-  
-  res.json({ 
-    id, 
-    is_favorite: newFavorite, 
-    message: newFavorite === 1 ? '已收藏' : '已取消收藏' 
-  });
+  if (isFavorited) {
+    db.run('DELETE FROM user_favorites WHERE user_id = ? AND question_id = ?', [userId, questionId]);
+    saveDb();
+    res.json({ id: questionId, is_favorite: 0, message: '已取消收藏' });
+  } else {
+    db.run('INSERT INTO user_favorites (user_id, question_id) VALUES (?, ?)', [userId, questionId]);
+    saveDb();
+    res.json({ id: questionId, is_favorite: 1, message: '已收藏' });
+  }
 });
 
-app.get('/api/favorites', (req, res) => {
-  const result = db.exec('SELECT * FROM questions WHERE is_favorite = 1 ORDER BY id DESC');
-  const questions = resultToObjects(result);
+app.get(BASE_PATH + '/api/favorites', requireAuth, (req, res) => {
+  const userId = req.session.userId;
+  
+  const favResult = db.exec('SELECT question_id FROM user_favorites WHERE user_id = ? ORDER BY created_at DESC', [userId]);
+  const favIds = favResult.length > 0 ? favResult[0].values.map(v => v[0]) : [];
+  
+  if (favIds.length === 0) {
+    return res.json([]);
+  }
+  
+  const placeholders = favIds.map(() => '?').join(',');
+  const qResult = db.exec(`SELECT * FROM questions WHERE id IN (${placeholders})`, favIds);
+  const questions = resultToObjects(qResult);
   
   questions.forEach(q => {
+    q.is_favorite = 1;
     if (q.level === 'A级') q.level = 'A';
     else if (q.level === 'B级') q.level = 'B';
     else if (q.level === 'C级') q.level = 'C';
@@ -217,10 +856,14 @@ app.get('/api/favorites', (req, res) => {
     }
   });
   
+  const favOrder = {};
+  favIds.forEach((id, i) => favOrder[id] = i);
+  questions.sort((a, b) => favOrder[a.id] - favOrder[b.id]);
+  
   res.json(questions);
 });
 
-app.post('/api/questions/import', upload.single('file'), async (req, res) => {
+app.post(BASE_PATH + '/api/questions/import', upload.single('file'), async (req, res) => {
   try {
     const ext = path.extname(req.file.originalname).toLowerCase();
     const filename = req.file.originalname;
@@ -239,7 +882,7 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
       questions.forEach(q => {
         const id = generateId('questions');
         const optionsStr = q.options ? JSON.stringify(q.options) : null;
-        const level = q.level || fileLevel;
+        const level = fileLevel;
         db.run('INSERT INTO questions (id, question_no, type, question, options, answer, score, level, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [id, q.question_no, q.type, q.question, optionsStr, q.answer, q.score, level, q.sort_order]);
         count++;
@@ -333,7 +976,7 @@ app.post('/api/questions/import', upload.single('file'), async (req, res) => {
   }
 });
 
-app.get('/api/questions/export/excel', (req, res) => {
+app.get(BASE_PATH + '/api/questions/export/excel', (req, res) => {
   try {
     const result = db.exec('SELECT id, question_no, type, level, question, options, answer, score FROM questions ORDER BY id');
     const questions = resultToObjects(result);
@@ -486,7 +1129,7 @@ function resultToObjects(result) {
   });
 }
 
-app.get('/api/exams', (req, res) => {
+app.get(BASE_PATH + '/api/exams', (req, res) => {
   const result = db.exec(`
     SELECT e.*, COUNT(eq.id) as question_count 
     FROM exams e 
@@ -496,7 +1139,7 @@ app.get('/api/exams', (req, res) => {
   res.json(resultToObjects(result));
 });
 
-app.post('/api/exams', (req, res) => {
+app.post(BASE_PATH + '/api/exams', (req, res) => {
   const { title, duration, question_ids, total_score } = req.body;
   const id = generateId('exams');
   const examTitle = (title && title.trim()) ? title : `考试${id}`;
@@ -515,7 +1158,7 @@ app.post('/api/exams', (req, res) => {
   res.json({ id, message: '考试创建成功' });
 });
 
-app.get('/api/exams/:id', (req, res) => {
+app.get(BASE_PATH + '/api/exams/:id', (req, res) => {
   const examId = parseInt(req.params.id);
   const examResult = db.exec('SELECT * FROM exams WHERE id = ?', [examId]);
   const exam = resultToObjects(examResult)[0];
@@ -532,7 +1175,7 @@ app.get('/api/exams/:id', (req, res) => {
   res.json({ ...exam, questions });
 });
 
-app.post('/api/submit', (req, res) => {
+app.post(BASE_PATH + '/api/submit', (req, res) => {
   const { exam_id, student_name, student_id, answers, duration } = req.body;
   const examId = parseInt(exam_id);
 
@@ -611,7 +1254,7 @@ app.post('/api/submit', (req, res) => {
   });
 });
 
-app.get('/api/results', (req, res) => {
+app.get(BASE_PATH + '/api/results', (req, res) => {
   const result = db.exec(`
     SELECT r.*, e.title as exam_title, e.duration as exam_duration 
     FROM results r 
@@ -623,7 +1266,7 @@ app.get('/api/results', (req, res) => {
   res.json(results);
 });
 
-app.get('/api/results/:id', (req, res) => {
+app.get(BASE_PATH + '/api/results/:id', (req, res) => {
   const resultId = parseInt(req.params.id);
   const result = db.exec('SELECT * FROM results WHERE id = ?', [resultId]);
   const record = resultToObjects(result)[0];
@@ -698,7 +1341,7 @@ app.get('/api/results/:id', (req, res) => {
   });
 });
 
-app.delete('/api/exams/:id', (req, res) => {
+app.delete(BASE_PATH + '/api/exams/:id', (req, res) => {
   const examId = parseInt(req.params.id);
   try {
     db.run('DELETE FROM exam_questions WHERE exam_id = ?', [examId]);
@@ -709,7 +1352,7 @@ app.delete('/api/exams/:id', (req, res) => {
   }
 });
 
-app.delete('/api/results/:id', (req, res) => {
+app.delete(BASE_PATH + '/api/results/:id', (req, res) => {
   const resultId = parseInt(req.params.id);
   try {
     db.run('DELETE FROM results WHERE id = ?', [resultId]);
@@ -719,7 +1362,7 @@ app.delete('/api/results/:id', (req, res) => {
   }
 });
 
-app.get('/api/stats', (req, res) => {
+app.get(BASE_PATH + '/api/stats', (req, res) => {
   const qCount = db.exec('SELECT COUNT(*) as count FROM questions');
   const eCount = db.exec('SELECT COUNT(*) as count FROM exams');
   const rStats = db.exec('SELECT COUNT(*) as count, AVG(score * 100.0 / total_score) as avg_score FROM results');
@@ -732,7 +1375,7 @@ app.get('/api/stats', (req, res) => {
   });
 });
 
-app.get('/api/practice/:level', (req, res) => {
+app.get(BASE_PATH + '/api/practice/:level', (req, res) => {
   const level = req.params.level.toUpperCase();
   const count = parseInt(req.query.count) || 40;
   
@@ -765,7 +1408,7 @@ app.get('/api/practice/:level', (req, res) => {
   res.json({ questions, level, count: questions.length });
 });
 
-app.post('/api/practice/submit', (req, res) => {
+app.post(BASE_PATH + '/api/practice/submit', (req, res) => {
   const { level, question_ids, student_name, student_id, answers, duration } = req.body;
   
   const practiceNames = { A: 'A级练习', B: 'B级练习', C: 'C级练习' };
@@ -856,12 +1499,21 @@ app.post('/api/practice/submit', (req, res) => {
   });
 });
 
-app.get('/', (req, res) => {
+app.get(BASE_PATH, (req, res) => {
+  res.redirect(BASE_PATH + '/html/login.html');
+});
+
+app.get(BASE_PATH + '/html/index.html', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/html/index.html'));
 });
 
+app.get('/', (req, res) => {
+  res.redirect(BASE_PATH + '/html/login.html');
+});
+
 initDatabase().then(() => {
-  console.log(`考试系统已启动，请访问 http://localhost:${PORT}`);
+  console.log(`考试系统已启动，请访问 http://localhost:${PORT}${BASE_PATH}`);
+  console.log(`默认管理员账号: admin / admin`);
   console.log(`支持导入格式: Excel(.xlsx/.xls), PDF(.pdf), TXT(.txt), CSV(.csv)`);
   app.listen(PORT);
 }).catch(err => {

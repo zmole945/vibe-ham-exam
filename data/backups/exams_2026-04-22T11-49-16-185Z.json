@@ -1,0 +1,520 @@
+{
+  "exams": [
+    {
+      "id": 1,
+      "title": "B级练习",
+      "duration": 0,
+      "total_score": 300,
+      "created_at": "2026-04-21 03:07:45"
+    },
+    {
+      "id": 2,
+      "title": "A级练习",
+      "duration": 0,
+      "total_score": 200,
+      "created_at": "2026-04-21 03:08:29"
+    }
+  ],
+  "examQuestions": [
+    {
+      "id": 1,
+      "exam_id": 1,
+      "question_id": 937
+    },
+    {
+      "id": 2,
+      "exam_id": 1,
+      "question_id": 746
+    },
+    {
+      "id": 3,
+      "exam_id": 1,
+      "question_id": 837
+    },
+    {
+      "id": 4,
+      "exam_id": 1,
+      "question_id": 1120
+    },
+    {
+      "id": 5,
+      "exam_id": 1,
+      "question_id": 1616
+    },
+    {
+      "id": 6,
+      "exam_id": 1,
+      "question_id": 832
+    },
+    {
+      "id": 7,
+      "exam_id": 1,
+      "question_id": 715
+    },
+    {
+      "id": 8,
+      "exam_id": 1,
+      "question_id": 879
+    },
+    {
+      "id": 9,
+      "exam_id": 1,
+      "question_id": 1302
+    },
+    {
+      "id": 10,
+      "exam_id": 1,
+      "question_id": 1017
+    },
+    {
+      "id": 11,
+      "exam_id": 1,
+      "question_id": 1543
+    },
+    {
+      "id": 12,
+      "exam_id": 1,
+      "question_id": 1814
+    },
+    {
+      "id": 13,
+      "exam_id": 1,
+      "question_id": 765
+    },
+    {
+      "id": 14,
+      "exam_id": 1,
+      "question_id": 1069
+    },
+    {
+      "id": 15,
+      "exam_id": 1,
+      "question_id": 1822
+    },
+    {
+      "id": 16,
+      "exam_id": 1,
+      "question_id": 1733
+    },
+    {
+      "id": 17,
+      "exam_id": 1,
+      "question_id": 1414
+    },
+    {
+      "id": 18,
+      "exam_id": 1,
+      "question_id": 1408
+    },
+    {
+      "id": 19,
+      "exam_id": 1,
+      "question_id": 1210
+    },
+    {
+      "id": 20,
+      "exam_id": 1,
+      "question_id": 1149
+    },
+    {
+      "id": 21,
+      "exam_id": 1,
+      "question_id": 1038
+    },
+    {
+      "id": 22,
+      "exam_id": 1,
+      "question_id": 1072
+    },
+    {
+      "id": 23,
+      "exam_id": 1,
+      "question_id": 861
+    },
+    {
+      "id": 24,
+      "exam_id": 1,
+      "question_id": 957
+    },
+    {
+      "id": 25,
+      "exam_id": 1,
+      "question_id": 1479
+    },
+    {
+      "id": 26,
+      "exam_id": 1,
+      "question_id": 1127
+    },
+    {
+      "id": 27,
+      "exam_id": 1,
+      "question_id": 1054
+    },
+    {
+      "id": 28,
+      "exam_id": 1,
+      "question_id": 1565
+    },
+    {
+      "id": 29,
+      "exam_id": 1,
+      "question_id": 796
+    },
+    {
+      "id": 30,
+      "exam_id": 1,
+      "question_id": 688
+    },
+    {
+      "id": 31,
+      "exam_id": 1,
+      "question_id": 1662
+    },
+    {
+      "id": 32,
+      "exam_id": 1,
+      "question_id": 1555
+    },
+    {
+      "id": 33,
+      "exam_id": 1,
+      "question_id": 1477
+    },
+    {
+      "id": 34,
+      "exam_id": 1,
+      "question_id": 1250
+    },
+    {
+      "id": 35,
+      "exam_id": 1,
+      "question_id": 685
+    },
+    {
+      "id": 36,
+      "exam_id": 1,
+      "question_id": 1296
+    },
+    {
+      "id": 37,
+      "exam_id": 1,
+      "question_id": 1482
+    },
+    {
+      "id": 38,
+      "exam_id": 1,
+      "question_id": 731
+    },
+    {
+      "id": 39,
+      "exam_id": 1,
+      "question_id": 953
+    },
+    {
+      "id": 40,
+      "exam_id": 1,
+      "question_id": 1599
+    },
+    {
+      "id": 41,
+      "exam_id": 1,
+      "question_id": 1758
+    },
+    {
+      "id": 42,
+      "exam_id": 1,
+      "question_id": 1585
+    },
+    {
+      "id": 43,
+      "exam_id": 1,
+      "question_id": 1629
+    },
+    {
+      "id": 44,
+      "exam_id": 1,
+      "question_id": 927
+    },
+    {
+      "id": 45,
+      "exam_id": 1,
+      "question_id": 1337
+    },
+    {
+      "id": 46,
+      "exam_id": 1,
+      "question_id": 814
+    },
+    {
+      "id": 47,
+      "exam_id": 1,
+      "question_id": 750
+    },
+    {
+      "id": 48,
+      "exam_id": 1,
+      "question_id": 1497
+    },
+    {
+      "id": 49,
+      "exam_id": 1,
+      "question_id": 1154
+    },
+    {
+      "id": 50,
+      "exam_id": 1,
+      "question_id": 1493
+    },
+    {
+      "id": 51,
+      "exam_id": 1,
+      "question_id": 1062
+    },
+    {
+      "id": 52,
+      "exam_id": 1,
+      "question_id": 1134
+    },
+    {
+      "id": 53,
+      "exam_id": 1,
+      "question_id": 694
+    },
+    {
+      "id": 54,
+      "exam_id": 1,
+      "question_id": 933
+    },
+    {
+      "id": 55,
+      "exam_id": 1,
+      "question_id": 1578
+    },
+    {
+      "id": 56,
+      "exam_id": 1,
+      "question_id": 907
+    },
+    {
+      "id": 57,
+      "exam_id": 1,
+      "question_id": 916
+    },
+    {
+      "id": 58,
+      "exam_id": 1,
+      "question_id": 1772
+    },
+    {
+      "id": 59,
+      "exam_id": 1,
+      "question_id": 1005
+    },
+    {
+      "id": 60,
+      "exam_id": 1,
+      "question_id": 1031
+    },
+    {
+      "id": 61,
+      "exam_id": 2,
+      "question_id": 388
+    },
+    {
+      "id": 62,
+      "exam_id": 2,
+      "question_id": 548
+    },
+    {
+      "id": 63,
+      "exam_id": 2,
+      "question_id": 58
+    },
+    {
+      "id": 64,
+      "exam_id": 2,
+      "question_id": 600
+    },
+    {
+      "id": 65,
+      "exam_id": 2,
+      "question_id": 207
+    },
+    {
+      "id": 66,
+      "exam_id": 2,
+      "question_id": 160
+    },
+    {
+      "id": 67,
+      "exam_id": 2,
+      "question_id": 295
+    },
+    {
+      "id": 68,
+      "exam_id": 2,
+      "question_id": 139
+    },
+    {
+      "id": 69,
+      "exam_id": 2,
+      "question_id": 260
+    },
+    {
+      "id": 70,
+      "exam_id": 2,
+      "question_id": 286
+    },
+    {
+      "id": 71,
+      "exam_id": 2,
+      "question_id": 57
+    },
+    {
+      "id": 72,
+      "exam_id": 2,
+      "question_id": 415
+    },
+    {
+      "id": 73,
+      "exam_id": 2,
+      "question_id": 666
+    },
+    {
+      "id": 74,
+      "exam_id": 2,
+      "question_id": 382
+    },
+    {
+      "id": 75,
+      "exam_id": 2,
+      "question_id": 165
+    },
+    {
+      "id": 76,
+      "exam_id": 2,
+      "question_id": 623
+    },
+    {
+      "id": 77,
+      "exam_id": 2,
+      "question_id": 325
+    },
+    {
+      "id": 78,
+      "exam_id": 2,
+      "question_id": 9
+    },
+    {
+      "id": 79,
+      "exam_id": 2,
+      "question_id": 231
+    },
+    {
+      "id": 80,
+      "exam_id": 2,
+      "question_id": 593
+    },
+    {
+      "id": 81,
+      "exam_id": 2,
+      "question_id": 634
+    },
+    {
+      "id": 82,
+      "exam_id": 2,
+      "question_id": 70
+    },
+    {
+      "id": 83,
+      "exam_id": 2,
+      "question_id": 499
+    },
+    {
+      "id": 84,
+      "exam_id": 2,
+      "question_id": 89
+    },
+    {
+      "id": 85,
+      "exam_id": 2,
+      "question_id": 573
+    },
+    {
+      "id": 86,
+      "exam_id": 2,
+      "question_id": 500
+    },
+    {
+      "id": 87,
+      "exam_id": 2,
+      "question_id": 514
+    },
+    {
+      "id": 88,
+      "exam_id": 2,
+      "question_id": 559
+    },
+    {
+      "id": 89,
+      "exam_id": 2,
+      "question_id": 516
+    },
+    {
+      "id": 90,
+      "exam_id": 2,
+      "question_id": 458
+    },
+    {
+      "id": 91,
+      "exam_id": 2,
+      "question_id": 365
+    },
+    {
+      "id": 92,
+      "exam_id": 2,
+      "question_id": 553
+    },
+    {
+      "id": 93,
+      "exam_id": 2,
+      "question_id": 239
+    },
+    {
+      "id": 94,
+      "exam_id": 2,
+      "question_id": 607
+    },
+    {
+      "id": 95,
+      "exam_id": 2,
+      "question_id": 250
+    },
+    {
+      "id": 96,
+      "exam_id": 2,
+      "question_id": 176
+    },
+    {
+      "id": 97,
+      "exam_id": 2,
+      "question_id": 171
+    },
+    {
+      "id": 98,
+      "exam_id": 2,
+      "question_id": 435
+    },
+    {
+      "id": 99,
+      "exam_id": 2,
+      "question_id": 318
+    },
+    {
+      "id": 100,
+      "exam_id": 2,
+      "question_id": 650
+    }
+  ]
+}
